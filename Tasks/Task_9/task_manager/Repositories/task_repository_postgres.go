@@ -30,7 +30,12 @@ func NewPostgresTaskRepository(pool *pgxpool.Pool) TaskRepository {
 func scanTask(row pgx.Row) (Domain.Task, error) {
 	var t Domain.Task
 	err := row.Scan(&t.ID, &t.OwnerID, &t.Title, &t.Description, &t.DueDate, &t.Status, &t.ReminderStatus)
-	return t, err
+	if err != nil {
+		return t, err
+	}
+	// CHANGED: always return UTC so responses show Z instead of +03:00.
+	t.DueDate = t.DueDate.UTC()
+	return t, nil
 }
 
 // mapPgErr translates pgx/PostgreSQL errors into domain errors without leaking SQL details.
