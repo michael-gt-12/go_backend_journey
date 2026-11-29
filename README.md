@@ -96,6 +96,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 29  | Nov 19       | PostgreSQL migrations, indexes and query performance                                                   | Tasks/Task_9                                                   |
 | 30  | Nov 20       | PostgreSQL with pgx and pgxpool, swapping the user repository behind an interface                      | Tasks/Task_9/task_manager                                      |
 | 31  | Nov 21       | Task 9 part 4: Postgres task repository, pagination, ownership, index and pagination benchmarks        | Tasks/Task_9/task_manager                                      |
+| 32  | Nov 29       | Task 9 part 5: Postgres reminder claiming with FOR UPDATE SKIP LOCKED                                  | Tasks/Task_9/task_manager                                      |
 
 ## Day 1 (Oct 18)
 
@@ -901,7 +902,7 @@ Optional settings: `REMINDER_INTERVAL`, `REMINDER_WINDOW`, `REMINDER_WORKERS`, `
    psql -U postgres -d taskmanager -c "SELECT id, username, role FROM users;"
 6. Set `DB_DRIVER=mongo` to confirm the old behaviour still works
 
-### Day 31 (Nov 21): Postgres task repository, pagination and ownership
+## Day 31 (Nov 21): Postgres task repository, pagination and ownership
 
 **What I built**
 
@@ -929,6 +930,32 @@ cd Tasks/Task_9/task_manager
 migrate -path migrations -database "$DATABASE_URL" up
 DB_DRIVER=postgres go run ./Delivery
 go test ./... -cover
+```
+
+## Day 32 - SKIP LOCKED: safe reminder claiming on Postgres (Nov 29)
+
+**What I built**
+
+- Confirmed `ClaimDueTasks` in `Repositories/task_repository_postgres.go` is one atomic statement: `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING ...`
+- `scanTask` now converts due dates to UTC, so responses show `Z` instead of `+03:00`
+- Integration tests in `Repositories/postgres_claim_test.go`:
+  - 5 goroutines race to claim 30 due tasks, and every task is claimed exactly once
+  - done, future and already-queued tasks are never claimed
+- Manual check: seeded 3 tasks due in 2 minutes and ran the scheduler. Each reminder was sent exactly once, all 3 rows ended as `sent`, and Ctrl+C shut down cleanly
+
+**What I learned**
+
+- `FOR UPDATE SKIP LOCKED` skips rows another transaction has locked, so concurrent claimers never wait on each other or take the same row
+- Putting the claim in a single `UPDATE ... RETURNING` means "find" and "mark as queued" can't be separated by another process
+- Running the test with `-count=20` is how I check that a concurrency test isn't flaky
+
+**How to run**
+
+```powershell
+# one-time: separate test database with migrations applied
+migrate -path migrations -database "<test db url>" up
+$env:TEST_DATABASE_URL="<test db url>"
+go test ./Repositories -run ClaimDueTasks -v -count=20
 ```
 
 Try it: `curl.exe -i "http://localhost:8080/tasks?page=1&limit=5&status=pending" -H "Authorization: Bearer <token>"`
