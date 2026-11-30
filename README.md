@@ -97,6 +97,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 30  | Nov 20       | PostgreSQL with pgx and pgxpool, swapping the user repository behind an interface                      | Tasks/Task_9/task_manager                                      |
 | 31  | Nov 21       | Task 9 part 4: Postgres task repository, pagination, ownership, index and pagination benchmarks        | Tasks/Task_9/task_manager                                      |
 | 32  | Nov 29       | Task 9 part 5: Postgres reminder claiming with FOR UPDATE SKIP LOCKED                                  | Tasks/Task_9/task_manager                                      |
+| 33  | Nov 30       | SQL transactions: atomic POST /tasks/reassign + Postgres integration tests (Task 9)                    | Tasks/Task_9/task_manager                                      |
 
 ## Day 1 (Oct 18)
 
@@ -959,6 +960,32 @@ go test ./Repositories -run ClaimDueTasks -v -count=20
 ```
 
 Try it: `curl.exe -i "http://localhost:8080/tasks?page=1&limit=5&status=pending" -H "Authorization: Bearer <token>"`
+
+## Day 33 - Nov 30 - SQL transactions and integration tests (Task 9)
+
+**What I built**
+
+- `POST /tasks/reassign` (admin only): moves all tasks from one user to another inside ONE database transaction
+- `reassignTasks` in the Postgres repository: BEGIN -> check both users exist (`FOR SHARE`) -> UPDATE tasks -> COMMIT, with a deferred ROLLBACK
+- Usecase rules: admin only, valid UUIDs, source and target must differ
+- Handler error mapping: 400 invalid input or same user, 403 not admin, 404 unknown user, 500 with no SQL details leaked
+- Unit tests with Testify mocks (usecase and controller suites)
+- Integration tests against a separate Postgres test database, including a rollback test
+
+**What I learned**
+
+1. A transaction is all-or-nothing: if any step fails, the deferred Rollback undoes the UPDATE.
+2. To prove a rollback you must make a step fail on purpose, so I added a test hook that fails after the UPDATE and then checked that nothing changed.
+3. Integration tests need their own database, so the suite refuses to run unless the database name contains "test".
+
+**How to run**
+
+- Unit tests: `go test ./Usecases/... ./Delivery/... ./Mocks/...`
+- Integration tests:
+  `$env:TEST_DATABASE_URL = "postgres://USER:PASSWORD@localhost:5432/taskmanager_test"`
+  `go test ./Repositories/... -v`
+- Manual test: log in as an admin, then
+  `POST /tasks/reassign` with `{"from_user_id":"<uuid>","to_user_id":"<uuid>"}`
 
 ## Follow along
 
