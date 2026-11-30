@@ -111,11 +111,21 @@ func main() {
 	taskUC := Usecases.NewTaskUsecase(taskRepo)
 	userUC := Usecases.NewUserUsecase(userRepo, passwordService, jwtService)
 
+	// Day 33: POST /tasks/reassign needs a repository that can run the atomic
+	// transaction. Only the Postgres repository has it, so with DB_DRIVER=mongo
+	// reassignUC stays nil and the route is simply not registered.
+	var reassignUC Usecases.ReassignUsecase
+	if reassigner, ok := taskRepo.(Repositories.TaskReassigner); ok {
+		reassignUC = Usecases.NewReassignUsecase(reassigner)
+	} else {
+		log.Println("reassign: not available with this storage driver, POST /tasks/reassign disabled")
+	}
+
 	notifier := Infrastructure.NewLogNotifier()
 	reminderUC := Usecases.NewReminderUsecase(taskRepo, notifier, 3, 2*time.Second)
 
 	controller := controllers.NewController(taskUC, userUC)
-	router := routers.SetupRouter(controller, jwtService)
+	router := routers.SetupRouter(controller, jwtService, reassignUC)
 
 	jobs := make(chan Domain.Task, reminderCfg.QueueSize)
 	scheduler := workers.NewScheduler(reminderUC, reminderCfg.Interval, reminderCfg.Window, jobs)

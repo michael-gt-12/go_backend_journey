@@ -395,6 +395,38 @@ Deletes a task permanently. Allowed for the task owner and for admins.
 
 ---
 
+# Reassign tasks (admin only)
+
+## POST /tasks/reassign
+
+Moves **all** tasks owned by one user to another user. The whole operation runs in a
+single database transaction: either every task is moved, or nothing changes.
+
+**Auth:** `Authorization: Bearer <admin token>` (role `admin` only)
+
+**Body**
+
+```json
+{ "from_user_id": "<uuid>", "to_user_id": "<uuid>" }
+```
+
+**Responses**
+
+| Status | When                                                   | Body                                          |
+| ------ | ------------------------------------------------------ | --------------------------------------------- |
+| 200    | Tasks moved (can be 0)                                 | `{"moved": 3}`                                |
+| 400    | Missing/invalid body, ids are not UUIDs, or from == to | `{"error": "..."}`                            |
+| 401    | Missing or invalid token                               | `{"error": "..."}`                            |
+| 403    | Caller is not an admin                                 | `{"error": "only admins can reassign tasks"}` |
+| 404    | `from_user_id` or `to_user_id` does not exist          | `{"error": "user not found"}`                 |
+| 500    | Unexpected database error (no SQL details returned)    | `{"error": "internal server error"}`          |
+
+**How atomicity works:** `BEGIN` -> check both users exist (`SELECT ... FOR SHARE`) ->
+`UPDATE tasks SET user_id = to WHERE user_id = from` -> `COMMIT`. Any failure triggers
+`ROLLBACK`. The integration test `TestReassignRollsBackWhenLaterStepFails` proves it.
+
+**Available only with `DB_DRIVER=postgres`.** With Mongo the route is not registered.
+
 ## 5. Error Handling
 
 Every error uses the same format:

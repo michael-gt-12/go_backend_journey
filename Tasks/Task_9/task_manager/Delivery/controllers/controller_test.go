@@ -43,7 +43,7 @@ func (s *ControllerSuite) SetupTest() {
 
 	jwtService := Infrastructure.NewJWTService("test-secret", time.Hour)
 	h := controllers.NewController(s.tasks, s.users)
-	s.router = routers.SetupRouter(h, jwtService)
+	s.router = routers.SetupRouter(h, jwtService, nil)
 
 	var err error
 	s.adminToken, err = jwtService.Generate(Domain.User{ID: "a1", Username: "admin", Role: Domain.RoleAdmin})

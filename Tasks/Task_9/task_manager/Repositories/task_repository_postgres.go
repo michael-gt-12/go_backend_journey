@@ -210,3 +210,8 @@ func (r *postgresTaskRepository) SetReminderStatus(ctx context.Context, id strin
 	}
 	return nil
 }
+
+// Reassign implements TaskReassigner.
+func (r *postgresTaskRepository) Reassign(ctx context.Context, fromUserID, toUserID string) (int, error) {
+	return reassignTasks(ctx, r.pool, fromUserID, toUserID, nil)
+}
