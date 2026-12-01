@@ -98,6 +98,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 31  | Nov 21       | Task 9 part 4: Postgres task repository, pagination, ownership, index and pagination benchmarks        | Tasks/Task_9/task_manager                                      |
 | 32  | Nov 29       | Task 9 part 5: Postgres reminder claiming with FOR UPDATE SKIP LOCKED                                  | Tasks/Task_9/task_manager                                      |
 | 33  | Nov 30       | SQL transactions: atomic POST /tasks/reassign + Postgres integration tests (Task 9)                    | Tasks/Task_9/task_manager                                      |
+| 34  | Dec 1        | Docker: images, layers, multi-stage builds, /healthz                                                   | Tasks/Task_10/task_manager                                     |
 
 ## Day 1 (Oct 18)
 
@@ -986,6 +987,40 @@ Try it: `curl.exe -i "http://localhost:8080/tasks?page=1&limit=5&status=pending"
   `go test ./Repositories/... -v`
 - Manual test: log in as an admin, then
   `POST /tasks/reassign` with `{"from_user_id":"<uuid>","to_user_id":"<uuid>"}`
+
+## Day 34 - Docker: multi-stage build (Task 10, part 1)
+
+**What I built**
+
+- `GET /healthz` (public): returns 200 `{"status":"ok"}` only if the database answers a Ping within 2 seconds, otherwise 503. It works with both Postgres and MongoDB, and the driver error is logged, never sent to the client. Unit tested.
+- `Dockerfile.naive`: single stage on the full golang image (kept to measure the difference).
+- `Dockerfile`: multi-stage. The build stage copies go.mod/go.sum first and runs `go mod download` so dependencies are cached as their own layer, then builds a static binary (`CGO_ENABLED=0`, `-ldflags="-s -w"`). The final stage is alpine with only the binary, a non-root user and an exec-form `ENTRYPOINT`.
+- `.dockerignore` so `.git`, `.env`, docs and test data never enter the build context.
+
+**Image size**
+
+| Image       | Disk usage | Content size |
+| ----------- | ---------- | ------------ |
+| naive       | 2.17 GB    | 545 MB       |
+| multi-stage | 52.6 MB    | 14.3 MB      |
+
+**What I learned**
+
+- Inside a container, `localhost` is the container itself. To reach Postgres on my Windows host I used `host.docker.internal`.
+- Layer order matters: copying go.mod before the source keeps the dependency layer cached.
+- With the exec form, the Go process receives SIGTERM directly, so `docker stop` triggers my graceful shutdown (HTTP, scheduler, workers, DB pool).
+
+**How to run**
+
+```powershell
+cd Tasks/Task_10/task_manager
+docker build -t taskmanager:multistage .
+docker run --rm -p 8080:8080 `
+  -e JWT_SECRET="<at-least-32-chars>" `
+  -e DATABASE_URL="postgres://USER:PASSWORD@host.docker.internal:5432/DBNAME?sslmode=disable" `
+  taskmanager:multistage
+curl.exe -i http://localhost:8080/healthz
+```
 
 ## Follow along
 
