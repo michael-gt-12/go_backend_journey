@@ -99,6 +99,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 32  | Nov 29       | Task 9 part 5: Postgres reminder claiming with FOR UPDATE SKIP LOCKED                                  | Tasks/Task_9/task_manager                                      |
 | 33  | Nov 30       | SQL transactions: atomic POST /tasks/reassign + Postgres integration tests (Task 9)                    | Tasks/Task_9/task_manager                                      |
 | 34  | Dec 1        | Docker: images, layers, multi-stage builds, /healthz                                                   | Tasks/Task_10/task_manager                                     |
+| 35  | Dec 2        | Task 10 (2/3): Docker Compose, healthchecks, volumes                                                   | Tasks/Task_10/task_manager                                     |
 
 ## Day 1 (Oct 18)
 
@@ -1021,6 +1022,28 @@ docker run --rm -p 8080:8080 `
   taskmanager:multistage
 curl.exe -i http://localhost:8080/healthz
 ```
+
+## Day 35: Docker Compose (Task 10, part 2)
+
+**What I built**
+
+- `docker-compose.yml` with two services:
+  - `db`: postgres:17-alpine, named volume `pgdata`, `pg_isready` healthcheck, no published port
+  - `api`: built from my multi-stage Dockerfile, waits for `db` with `depends_on: condition: service_healthy`, has its own healthcheck on `/healthz`
+- `.env.example` with every variable; the real `.env` is git-ignored
+- Checked the stack end to end: register and login work through Compose
+- Persistence check: data survives `docker compose down`, and `docker compose down -v` wipes it
+
+**What I learned**
+
+1. `service_healthy` waits for the database to be ready, not just started.
+2. Containers reach each other by service name (`db`), not `localhost`.
+3. A healthy database can still be empty. Migrations are Day 36.
+
+**How to run**
+copy .env.example .env
+docker compose up --build
+curl.exe http://localhost:8080/healthz
 
 ## Follow along
 
