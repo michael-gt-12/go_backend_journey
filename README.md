@@ -100,6 +100,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 33  | Nov 30       | SQL transactions: atomic POST /tasks/reassign + Postgres integration tests (Task 9)                    | Tasks/Task_9/task_manager                                      |
 | 34  | Dec 1        | Docker: images, layers, multi-stage builds, /healthz                                                   | Tasks/Task_10/task_manager                                     |
 | 35  | Dec 2        | Task 10 (2/3): Docker Compose, healthchecks, volumes                                                   | Tasks/Task_10/task_manager                                     |
+| 36  | Dec 3        | Docker Compose: migrations, graceful shutdown, clean-clone test (Task 10 done)                         | [Task_10](Tasks/Task_10/task_manager)                          |
 
 ## Day 1 (Oct 18)
 
@@ -1044,6 +1045,28 @@ curl.exe -i http://localhost:8080/healthz
 copy .env.example .env
 docker compose up --build
 curl.exe http://localhost:8080/healthz
+
+## Day 36: Migrations in the stack and clean-clone test
+
+**What I built**
+
+- A `migrate` service in Docker Compose that runs the SQL migrations before the API starts
+- A graceful shutdown check with `docker compose stop api`
+- A clean-clone test and Docker documentation
+
+**What I learned**
+
+- `service_healthy` and `service_completed_successfully` control start-up order
+- Inside Compose, services reach each other by service name (`db`), not `localhost`
+- Compose project names affect which volumes get reused
+
+**How to run** (from `Tasks/Task_10/task_manager`)
+
+```powershell
+copy .env.example .env
+docker compose up --build -d
+curl.exe -i http://localhost:8080/healthz
+```
 
 ## Follow along
 
