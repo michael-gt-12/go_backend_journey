@@ -101,6 +101,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 34  | Dec 1        | Docker: images, layers, multi-stage builds, /healthz                                                   | Tasks/Task_10/task_manager                                     |
 | 35  | Dec 2        | Task 10 (2/3): Docker Compose, healthchecks, volumes                                                   | Tasks/Task_10/task_manager                                     |
 | 36  | Dec 3        | Docker Compose: migrations, graceful shutdown, clean-clone test (Task 10 done)                         | [Task_10](Tasks/Task_10/task_manager)                          |
+| 37  | Dec 4        | Redis caching: cache-aside with a repository decorator, fail-open (Task 11, part 1)                    | [Task_11](Tasks/Task_11/task_manager)                          |
 
 ## Day 1 (Oct 18)
 
@@ -1067,6 +1068,31 @@ copy .env.example .env
 docker compose up --build -d
 curl.exe -i http://localhost:8080/healthz
 ```
+
+## Day 37: Redis cache-aside (Task 11, part 1)
+
+**What I built**
+
+- A Redis service in Docker Compose with a healthcheck, configured through `REDIS_URL`
+- A small `Cache` interface and its go-redis implementation
+- A cached task repository (decorator) for get-by-ID and per-user lists with a 60s TTL
+- Fail-open behaviour: if Redis is down, the API falls back to PostgreSQL
+
+**What I learned**
+
+- Cache-aside: check the cache, on a miss read the database, then store the result
+- A decorator adds caching without changing the usecases
+- Fail-open also needs short timeouts: my first outage test took 21s, and about 0.2s after the fix
+
+**How to run** (from `Tasks/Task_11/task_manager`)
+
+```powershell
+copy .env.example .env
+docker compose up --build -d
+docker compose logs -f api
+```
+
+Send the same `GET /tasks` twice as a non-admin user: the logs show `cache MISS`, then `cache HIT`. Updates may take up to 60s to appear until cache invalidation is added.
 
 ## Follow along
 
