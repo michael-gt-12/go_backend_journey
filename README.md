@@ -102,6 +102,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 35  | Dec 2        | Task 10 (2/3): Docker Compose, healthchecks, volumes                                                   | Tasks/Task_10/task_manager                                     |
 | 36  | Dec 3        | Docker Compose: migrations, graceful shutdown, clean-clone test (Task 10 done)                         | [Task_10](Tasks/Task_10/task_manager)                          |
 | 37  | Dec 4        | Redis caching: cache-aside with a repository decorator, fail-open (Task 11, part 1)                    | [Task_11](Tasks/Task_11/task_manager)                          |
+| 38  | Dec 5        | Redis: version-key cache invalidation and fixed-window rate limiting (Task 11, part 2)                 | [Task_11](Tasks/Task_11/task_manager)                          |
 
 ## Day 1 (Oct 18)
 
@@ -1093,6 +1094,31 @@ docker compose logs -f api
 ```
 
 Send the same `GET /tasks` twice as a non-admin user: the logs show `cache MISS`, then `cache HIT`. Updates may take up to 60s to appear until cache invalidation is added.
+
+## Day 38: Cache invalidation and rate limiting (Task 11, part 2)
+
+**What I built**
+
+- Cache invalidation on create, update, delete, reassign and reminder status changes
+- Per-user version keys for cached lists
+- A Redis fixed-window rate limiter: 60/min on task routes, 5/min per IP on login and register
+- 429 responses with `Retry-After` and rate limit headers, failing open if Redis is down
+- A latency comparison: 8.10ms average on a miss, 4.52ms on a hit
+
+**What I learned**
+
+- Bumping a version number invalidates every cached page without scanning keys
+- A reassign must invalidate both users and every moved task
+- `INCR` plus `EXPIRE` is enough for a fixed window, but bursts can slip through at window boundaries
+
+**How to run** (from `Tasks/Task_11/task_manager`)
+
+```powershell
+copy .env.example .env   # skip if you already have .env
+go test ./...
+docker compose up --build -d
+docker compose logs -f api
+```
 
 ## Follow along
 
