@@ -55,3 +55,20 @@ func envPositiveInt(key string, def int) (int, error) {
 	}
 	return n, nil
 }
+
+type RateLimitConfig struct {
+	PerMinute     int
+	AuthPerMinute int
+}
+
+func LoadRateLimitConfig() (RateLimitConfig, error) {
+	var cfg RateLimitConfig
+	var err error
+	if cfg.PerMinute, err = envPositiveInt("RATE_LIMIT_PER_MINUTE", 60); err != nil {
+		return cfg, err
+	}
+	if cfg.AuthPerMinute, err = envPositiveInt("RATE_LIMIT_AUTH_PER_MINUTE", 5); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}

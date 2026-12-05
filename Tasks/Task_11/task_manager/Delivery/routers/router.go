@@ -8,19 +8,35 @@ import (
 	"task_manager/Usecases"
 )
 
+// RateLimits holds the optional rate limit middleware.
+type RateLimits struct {
+	General gin.HandlerFunc // protected routes, per user
+	Auth    gin.HandlerFunc // /login and /register, per IP
+}
+
 // SetupRouter registers all routes and attaches the auth middleware.
 // reassignUC may be nil (DB_DRIVER=mongo); then POST /tasks/reassign is not registered.
-func SetupRouter(h *controllers.Controller, jwtService *Infrastructure.JWTService, reassignUC Usecases.ReassignUsecase) *gin.Engine {
+func SetupRouter(h *controllers.Controller, jwtService *Infrastructure.JWTService, reassignUC Usecases.ReassignUsecase, limits ...RateLimits) *gin.Engine {
 	r := gin.Default()
+	// We run without a reverse proxy, so ignore X-Forwarded-For: otherwise a
+	// client could fake its IP and dodge the limiter.
+	_ = r.SetTrustedProxies(nil)
 
 	// Public routes
-	r.POST("/register", h.Register)
-	r.POST("/login", h.Login)
+	public := r.Group("/")
+	if len(limits) > 0 {
+		public.Use(limits[0].Auth)
+	}
+	public.POST("/register", h.Register)
+	public.POST("/login", h.Login)
 
 	// Any logged-in user. Task ownership (own tasks only, admins see all)
 	// is enforced in the usecase layer, not here.
 	auth := r.Group("/")
 	auth.Use(Infrastructure.AuthMiddleware(jwtService))
+	if len(limits) > 0 {
+		auth.Use(limits[0].General) // after auth, so it can limit per user
+	}
 	auth.GET("/tasks", h.GetTasks)
 	auth.GET("/tasks/:id", h.GetTask)
 	auth.POST("/tasks", h.CreateTask)

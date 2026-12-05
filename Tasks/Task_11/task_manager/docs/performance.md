@@ -64,8 +64,6 @@ ordered by `(due_date, id)`, with a temporary index on `(due_date, id)`.
 | `LIMIT 10 OFFSET 9990`           | Seq Scan, then Sort of all rows | 10,012 then 10,000 sorted | 197            | 5.321 ms                   |
 | keyset `(due_date, id) > cursor` | Index Scan on `(due_date, id)`  | 10                        | 12             | 0.071 ms                   |
 
-### Conclusion
-
 - Keyset was about 75x faster here (0.071 ms vs 5.321 ms; about 120x on the median
   of the 3 runs, 0.083 ms vs 10.1 ms). It also touched 12 buffers instead of 197.
 - OFFSET must produce and throw away every skipped row before it returns the 10 it
@@ -79,9 +77,22 @@ ordered by `(due_date, id)`, with a temporary index on `(due_date, id)`.
   (`due_date, id`) plus a cursor from the previous page. It also does not return a
   total count without an extra query.
 
-## Decision
+### Decision
 
 `GET /tasks` uses OFFSET (`?page=&limit=`) because the spec asks for page numbers
 and `X-Page`/`X-Total-Count` headers, and one user's task list is small (the
 `(user_id, due_date)` index keeps the first pages fast). Keyset pagination is the
 upgrade path if lists become very large or clients need infinite scroll.
+
+## 2. Redis cache: hit vs miss latency (Day 38)
+
+Endpoint: `GET /tasks` (non-admin user, default page of 10), Docker Compose on a local Windows machine, 30 sequential requests per case, timed with curl `time_total`. For misses, Redis was flushed before every request.
+
+| Case       | Average | p95      |
+| ---------- | ------- | -------- |
+| Cache miss | 8.10 ms | 10.04 ms |
+| Cache hit  | 4.52 ms | 5.96 ms  |
+
+Hits were about 44% faster on average. The absolute gain is small because the dataset is tiny and everything runs locally.
+
+Limitation: if Redis is down during a write, or a read races with a write, cached data can be stale for up to the 60s TTL.

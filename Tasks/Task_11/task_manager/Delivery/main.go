@@ -126,16 +126,25 @@ func main() {
 	// reassignUC stays nil and the route is simply not registered.
 	var reassignUC Usecases.ReassignUsecase
 	if reassigner, ok := taskRepo.(Repositories.TaskReassigner); ok {
-		reassignUC = Usecases.NewReassignUsecase(reassigner)
+		cachedReassigner := Repositories.NewCachedTaskReassigner(reassigner, taskRepo, redisCache)
+		reassignUC = Usecases.NewReassignUsecase(cachedReassigner)
 	} else {
 		log.Println("reassign: not available with this storage driver, POST /tasks/reassign disabled")
 	}
 
 	notifier := Infrastructure.NewLogNotifier()
-	reminderUC := Usecases.NewReminderUsecase(taskRepo, notifier, 3, 2*time.Second)
+	reminderUC := Usecases.NewReminderUsecase(cachedTasks, notifier, 3, 2*time.Second)
 
 	controller := controllers.NewController(taskUC, userUC)
-	router := routers.SetupRouter(controller, jwtService, reassignUC)
+	rateCfg, err := LoadRateLimitConfig()
+	if err != nil {
+		log.Fatalf("invalid configuration: %v", err)
+	}
+	limits := routers.RateLimits{
+		General: Infrastructure.RateLimit(redisCache, "api", rateCfg.PerMinute, time.Minute),
+		Auth:    Infrastructure.RateLimit(redisCache, "auth", rateCfg.AuthPerMinute, time.Minute),
+	}
+	router := routers.SetupRouter(controller, jwtService, reassignUC, limits)
 	router.GET("/healthz", controllers.HealthHandler(pinger))
 
 	jobs := make(chan Domain.Task, reminderCfg.QueueSize)
