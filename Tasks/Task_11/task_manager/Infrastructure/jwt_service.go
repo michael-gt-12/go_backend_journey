@@ -42,6 +42,11 @@ func (s *JWTService) Generate(user Domain.User) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 }
 
+// TTL is the access token lifetime (used for expires_in).
+func (s *JWTService) TTL() time.Duration {
+	return s.ttl
+}
+
 // Validate checks the signature and expiry and returns the claims.
 func (s *JWTService) Validate(tokenString string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(

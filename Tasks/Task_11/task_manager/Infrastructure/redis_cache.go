@@ -73,6 +73,12 @@ func (c *RedisCache) Incr(ctx context.Context, key string) (int64, error) {
 	return value, nil
 }
 
+// Client exposes the underlying client so other repositories (refresh tokens)
+// can share the same connection pool and timeouts.
+func (c *RedisCache) Client() *redis.Client {
+	return c.client
+}
+
 // Close releases the Redis connections.
 func (c *RedisCache) Close() error {
 	return c.client.Close()

@@ -4,12 +4,13 @@
 
 ```
 client --8080--> api ----5432----> db (postgres:17-alpine) --> volume pgdata
-                                    ^
-          migrate (runs once) ------+
+                  |                 ^
+                  |   migrate (runs once)
+                  +------6379-----> redis (redis:8-alpine)   cache, rate limits, refresh tokens
 ```
 
-Start order: `db` healthy → `migrate` exits 0 → `api` starts.
-Postgres is not published to the host.
+Start order: `db` and `redis` healthy → `migrate` exits 0 → `api` starts.
+Postgres and Redis are not published to the host. Redis details: `docs/redis.md`.
 
 ## Environment variables
 
@@ -29,6 +30,11 @@ Postgres is not published to the host.
 | REMINDER_WINDOW     | How far ahead to look                | 3m               |
 | REMINDER_WORKERS    | Worker count                         | 3                |
 | REMINDER_QUEUE_SIZE | Job channel size                     | 100              |
+| REDIS_URL           | Redis connection (host is `redis`)   | redis://redis:6379/0 |
+| ACCESS_TOKEN_TTL    | JWT access token lifetime            | 15m              |
+| REFRESH_TOKEN_TTL   | Refresh token lifetime               | 168h             |
+| RATE_LIMIT_PER_MINUTE      | Per-user limit, protected routes | 60          |
+| RATE_LIMIT_AUTH_PER_MINUTE | Per-IP limit, login/register     | 5           |
 
 ## Common commands
 

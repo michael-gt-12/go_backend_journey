@@ -72,3 +72,21 @@ func LoadRateLimitConfig() (RateLimitConfig, error) {
 	}
 	return cfg, nil
 }
+
+type AuthConfig struct {
+	AccessTTL  time.Duration
+	RefreshTTL time.Duration
+}
+
+// LoadAuthConfig reads token lifetimes. Defaults: 15m access, 7 days refresh.
+func LoadAuthConfig() (AuthConfig, error) {
+	var cfg AuthConfig
+	var err error
+	if cfg.AccessTTL, err = envDuration("ACCESS_TOKEN_TTL", 15*time.Minute); err != nil {
+		return cfg, err
+	}
+	if cfg.RefreshTTL, err = envDuration("REFRESH_TOKEN_TTL", 7*24*time.Hour); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}

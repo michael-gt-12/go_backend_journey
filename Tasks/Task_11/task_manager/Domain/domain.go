@@ -34,8 +34,17 @@ type User struct {
 	Role     string `json:"role"`
 }
 
+// TokenPair is what /login and /refresh return.
+// ExpiresIn is the access token lifetime in seconds.
+type TokenPair struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+}
+
 // Domain errors. Controllers map these to HTTP status codes.
 var (
+	ErrInvalidToken       = errors.New("invalid or expired refresh token")
 	ErrNotFound           = errors.New("not found")
 	ErrInvalidInput       = errors.New("invalid input")
 	ErrUsernameTaken      = errors.New("username already taken")

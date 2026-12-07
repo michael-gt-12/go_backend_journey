@@ -38,6 +38,10 @@ type credentials struct {
 	Password string `json:"password" binding:"required"`
 }
 
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token" binding:"required"`
+}
+
 // handleError maps domain errors to HTTP status codes.
 func handleError(c *gin.Context, err error) {
 	switch {
@@ -49,6 +53,8 @@ func handleError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": "username already taken"})
 	case errors.Is(err, Domain.ErrInvalidCredentials):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid username or password"})
+	case errors.Is(err, Domain.ErrInvalidToken):
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired refresh token"})
 	default:
 		log.Printf("internal error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
@@ -91,12 +97,46 @@ func (h *Controller) Login(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "username and password are required"})
 		return
 	}
-	token, err := h.users.Login(c.Request.Context(), in.Username, in.Password)
+	pair, err := h.users.Login(c.Request.Context(), in.Username, in.Password)
 	if err != nil {
 		handleError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"token": token})
+	c.JSON(http.StatusOK, gin.H{
+		"access_token":  pair.AccessToken,
+		"refresh_token": pair.RefreshToken,
+		"expires_in":    pair.ExpiresIn,
+		"token":         pair.AccessToken, // deprecated: kept so old clients keep working
+	})
+}
+
+// Refresh handles POST /refresh: trade a refresh token for a new pair.
+func (h *Controller) Refresh(c *gin.Context) {
+	var in refreshRequest
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "refresh_token is required"})
+		return
+	}
+	pair, err := h.users.Refresh(c.Request.Context(), in.RefreshToken)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, pair)
+}
+
+// Logout handles POST /logout: the refresh token is deleted, 204 either way.
+func (h *Controller) Logout(c *gin.Context) {
+	var in refreshRequest
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "refresh_token is required"})
+		return
+	}
+	if err := h.users.Logout(c.Request.Context(), in.RefreshToken); err != nil {
+		handleError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 // Promote handles POST /promote/:id (admin only).

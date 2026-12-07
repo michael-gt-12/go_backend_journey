@@ -30,6 +30,16 @@ func SetupRouter(h *controllers.Controller, jwtService *Infrastructure.JWTServic
 	public.POST("/register", h.Register)
 	public.POST("/login", h.Login)
 
+	// Session routes: the refresh token in the body is the credential, so no
+	// JWT needed. They use the general (per-IP here) limit, not the strict
+	// login limit, so a client refreshing every 15 minutes is never blocked.
+	session := r.Group("/")
+	if len(limits) > 0 {
+		session.Use(limits[0].General)
+	}
+	session.POST("/refresh", h.Refresh)
+	session.POST("/logout", h.Logout)
+
 	// Any logged-in user. Task ownership (own tasks only, admins see all)
 	// is enforced in the usecase layer, not here.
 	auth := r.Group("/")

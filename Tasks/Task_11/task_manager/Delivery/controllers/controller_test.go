@@ -163,21 +163,30 @@ func (s *ControllerSuite) TestRegister() {
 }
 
 func (s *ControllerSuite) TestLogin() {
+	pair := Domain.TokenPair{AccessToken: "jwt-token", RefreshToken: "rt-1", ExpiresIn: 900}
 	s.run([]tc{
 		{
-			name: "success returns 200 and token", method: "POST", path: "/login",
+			name: "success returns 200 and both tokens", method: "POST", path: "/login",
 			body: map[string]string{"username": "bob", "password": "secret1"},
 			setup: func() {
-				s.users.On("Login", mock.Anything, "bob", "secret1").Return("jwt-token", nil).Once()
+				s.users.On("Login", mock.Anything, "bob", "secret1").Return(pair, nil).Once()
 			},
-			status: http.StatusOK, contains: "jwt-token",
+			status: http.StatusOK, contains: `"refresh_token":"rt-1"`,
+		},
+		{
+			name: "old token field is still returned", method: "POST", path: "/login",
+			body: map[string]string{"username": "bob", "password": "secret1"},
+			setup: func() {
+				s.users.On("Login", mock.Anything, "bob", "secret1").Return(pair, nil).Once()
+			},
+			status: http.StatusOK, contains: `"token":"jwt-token"`,
 		},
 		{
 			name: "wrong credentials return 401", method: "POST", path: "/login",
 			body: map[string]string{"username": "bob", "password": "wrong"},
 			setup: func() {
 				s.users.On("Login", mock.Anything, "bob", "wrong").
-					Return("", Domain.ErrInvalidCredentials).Once()
+					Return(Domain.TokenPair{}, Domain.ErrInvalidCredentials).Once()
 			},
 			status: http.StatusUnauthorized, contains: "invalid username or password",
 		},
@@ -190,9 +199,70 @@ func (s *ControllerSuite) TestLogin() {
 			body: map[string]string{"username": "bob", "password": "secret1"},
 			setup: func() {
 				s.users.On("Login", mock.Anything, "bob", "secret1").
-					Return("", errors.New("db exploded")).Once()
+					Return(Domain.TokenPair{}, errors.New("db exploded")).Once()
 			},
 			status: http.StatusInternalServerError, contains: "internal server error",
+		},
+	})
+}
+
+func (s *ControllerSuite) TestRefresh() {
+	s.run([]tc{
+		{
+			name: "valid token returns a new pair", method: "POST", path: "/refresh",
+			body: map[string]string{"refresh_token": "rt-1"},
+			setup: func() {
+				s.users.On("Refresh", mock.Anything, "rt-1").
+					Return(Domain.TokenPair{AccessToken: "new-jwt", RefreshToken: "rt-2", ExpiresIn: 900}, nil).Once()
+			},
+			status: http.StatusOK, contains: `"refresh_token":"rt-2"`,
+		},
+		{
+			name: "used or unknown token returns 401", method: "POST", path: "/refresh",
+			body: map[string]string{"refresh_token": "rt-1"},
+			setup: func() {
+				s.users.On("Refresh", mock.Anything, "rt-1").
+					Return(Domain.TokenPair{}, Domain.ErrInvalidToken).Once()
+			},
+			status: http.StatusUnauthorized, contains: "invalid or expired refresh token",
+		},
+		{
+			name: "missing refresh_token returns 400", method: "POST", path: "/refresh",
+			body: map[string]string{}, status: http.StatusBadRequest,
+		},
+		{
+			name: "no access token needed", method: "POST", path: "/refresh",
+			body: map[string]string{"refresh_token": "rt-1"},
+			setup: func() {
+				s.users.On("Refresh", mock.Anything, "rt-1").
+					Return(Domain.TokenPair{AccessToken: "a", RefreshToken: "b", ExpiresIn: 900}, nil).Once()
+			},
+			status: http.StatusOK,
+		},
+	})
+}
+
+func (s *ControllerSuite) TestLogout() {
+	s.run([]tc{
+		{
+			name: "logout returns 204", method: "POST", path: "/logout",
+			body: map[string]string{"refresh_token": "rt-1"},
+			setup: func() {
+				s.users.On("Logout", mock.Anything, "rt-1").Return(nil).Once()
+			},
+			status: http.StatusNoContent,
+		},
+		{
+			name: "missing refresh_token returns 400", method: "POST", path: "/logout",
+			body: map[string]string{}, status: http.StatusBadRequest,
+		},
+		{
+			name: "storage error returns 500", method: "POST", path: "/logout",
+			body: map[string]string{"refresh_token": "rt-1"},
+			setup: func() {
+				s.users.On("Logout", mock.Anything, "rt-1").Return(errors.New("redis down")).Once()
+			},
+			status: http.StatusInternalServerError,
 		},
 	})
 }

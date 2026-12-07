@@ -51,6 +51,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid configuration: %v", err)
 	}
+	authCfg, err := LoadAuthConfig()
+	if err != nil {
+		log.Fatalf("invalid configuration: %v", err)
+	}
 
 	// Pick the repositories. This switch is the only place that knows which database is used.
 	var (
@@ -111,7 +115,7 @@ func main() {
 
 	// Manual dependency injection: infrastructure -> repositories -> usecases -> controller -> router.
 	passwordService := Infrastructure.NewPasswordService()
-	jwtService := Infrastructure.NewJWTService(jwtSecret, 24*time.Hour)
+	jwtService := Infrastructure.NewJWTService(jwtSecret, authCfg.AccessTTL)
 	redisCache, err := Infrastructure.NewRedisCache(getenv("REDIS_URL", "redis://localhost:6379/0"))
 	if err != nil {
 		log.Fatalf("redis: %v", err)
@@ -119,7 +123,8 @@ func main() {
 	cachedTasks := Repositories.NewCachedTaskRepository(taskRepo, redisCache)
 
 	taskUC := Usecases.NewTaskUsecase(cachedTasks)
-	userUC := Usecases.NewUserUsecase(userRepo, passwordService, jwtService)
+	refreshRepo := Repositories.NewRedisRefreshTokenRepository(redisCache.Client())
+	userUC := Usecases.NewUserUsecase(userRepo, passwordService, jwtService, refreshRepo, authCfg.RefreshTTL)
 
 	// Day 33: POST /tasks/reassign needs a repository that can run the atomic
 	// transaction. Only the Postgres repository has it, so with DB_DRIVER=mongo
