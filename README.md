@@ -63,46 +63,47 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 
 ## Progress
 
-| Day | Date         | Topic                                                                                                  | Code                                                           |
-| --- | ------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| 1   | Oct 18       | Environment setup, Go basics, hello-world, FizzBuzz CLI                                                | `Days/Day_1`                                                   |
-| 2   | Oct 19       | Structs, methods, interfaces, custom errors, generics                                                  | `Days/Day_2`                                                   |
-| 3   | Oct 20, 2026 | Task 1 (word frequency, palindromes) + Task 2 skeleton                                                 | `Tasks/Task_1`, `Tasks/Task_2/library_management`              |
-| 4   | Oct 21, 2026 | Task 2: Console Library Management System (interfaces, maps, errors)                                   | `Tasks/Task_2/library_management`                              |
-| 5   | Oct 22, 2026 | Gin REST API basics: routing, JSON, handlers, request binding                                          | [Days/Day_5/gin-albums](Days/Day_5/gin-albums)                 |
-| 6   | Oct 23       | Task 3: Gin project structure, in-memory store with mutex, task endpoints                              | [Tasks/Task_3/task_manager_api](Tasks/Task_3/task_manager_api) |
-| 7   | Oct 24, 2026 | Task 3: POST/PUT/DELETE endpoints, validation, consistent errors                                       | Tasks/Task_3/task_manager                                      |
-| 8   | Oct 26       | Postman API documentation, Task 3 finished                                                             | Tasks/Task_3/                                                  |
-| 9   | Oct 27       | MongoDB fundamentals (documents, collections, ObjectID, CRUD, filters)                                 | [Days/Day_9](Days/Day_9)                                       |
-| 10  | Oct 28, 2026 | MongoDB Go driver: connect, context, CRUD                                                              | [Days/Day_10](Days/Day_10)                                     |
-| 11  | Oct 29       | MongoDB in the Task Manager API: connect, GetAll, GetByID, Create                                      | Tasks/Task_4                                                   |
-| 12  | Oct 30, 2026 | Task 4 finished: update/delete with MongoDB, error handling, config                                    | Tasks/Task_4                                                   |
-| 13  | Oct 31       | Authentication vs authorization, bcrypt password hashing, JWT structure                                | Days/Day_13                                                    |
-| 14  | Nov 2        | Registration & login (Task 5, part 1): bcrypt + JWT                                                    | Tasks/Task_5                                                   |
-| 15  | Nov 3, 2026  | Task 5: JWT middleware and role-based access control                                                   | Days/Day_15                                                    |
-| 16  | Nov 4, 2026  | Clean Architecture: layers, dependency rule, Task 5 → Task 6 mapping                                   | Tasks/Task_6                                                   |
-| 17  | Nov 5        | Clean Architecture: Domain and Usecases                                                                | [Tasks/Task_6/task_manager](Tasks/Task_6/task_manager)         |
-| 18  | Nov 6        | Task 6 part 2: Clean Architecture, repositories, infrastructure and delivery layers with manual DI     | [Tasks/Task_6/task_manager](Tasks/Task_6/task_manager)         |
-| 19  | Sat Nov 7    | Task 6 wrap-up: regression check, architecture docs, service tests                                     | Tasks/Task_6/task_manager                                      |
-| 20  | Nov 9        | Testify (assert/require, table-driven tests, suites, mocks) + generating mocks with mockery            | [Days/Day_20](Days/Day_20)                                     |
-| 21  | Nov 10       | Unit-testing usecases with Testify suites and mocks                                                    | Tasks/Task_7/task_manager                                      |
-| 22  | Nov 11       | Controller tests with mocked usecases + httptest (Task 7 complete)                                     | Tasks/Task_7/task_manager                                      |
-| 23  | Nov 12       | Concurrency Lab 1: goroutines, channels, select, WaitGroup, Mutex, race detector                       | [Days/Day_23](Days/Day_23)                                     |
-| 24  | Nov 13       | Worker pools, context cancellation/timeouts, time.Ticker, goleak (concurrency lab 2)                   | [Days/Day_24/concurrency-lab-2](Days/Day_24/concurrency-lab-2) |
-| 25  | Sat Nov 14   | Task 8 part 1: reminders in Clean Architecture (ReminderStatus, atomic claim, Notifier, retry usecase) | [Tasks/Task_8/task_manager](Tasks/Task_8/task_manager)         |
-| 26  | Nov 16       | Task 8 part 2: reminder scheduler + worker pool                                                        | Tasks/Task_8/task_manager                                      |
-| 27  | Nov 17       | Task 8 part 3: graceful shutdown, race-free tests for the scheduler and worker pool                    | Tasks/Task_8/task_manager                                      |
-| 28  | Nov 18       | PostgreSQL basics: SQL, relational modelling, constraints                                              | Days/Day_28                                                    |
-| 29  | Nov 19       | PostgreSQL migrations, indexes and query performance                                                   | Tasks/Task_9                                                   |
-| 30  | Nov 20       | PostgreSQL with pgx and pgxpool, swapping the user repository behind an interface                      | Tasks/Task_9/task_manager                                      |
-| 31  | Nov 21       | Task 9 part 4: Postgres task repository, pagination, ownership, index and pagination benchmarks        | Tasks/Task_9/task_manager                                      |
-| 32  | Nov 29       | Task 9 part 5: Postgres reminder claiming with FOR UPDATE SKIP LOCKED                                  | Tasks/Task_9/task_manager                                      |
-| 33  | Nov 30       | SQL transactions: atomic POST /tasks/reassign + Postgres integration tests (Task 9)                    | Tasks/Task_9/task_manager                                      |
-| 34  | Dec 1        | Docker: images, layers, multi-stage builds, /healthz                                                   | Tasks/Task_10/task_manager                                     |
-| 35  | Dec 2        | Task 10 (2/3): Docker Compose, healthchecks, volumes                                                   | Tasks/Task_10/task_manager                                     |
-| 36  | Dec 3        | Docker Compose: migrations, graceful shutdown, clean-clone test (Task 10 done)                         | [Task_10](Tasks/Task_10/task_manager)                          |
-| 37  | Dec 4        | Redis caching: cache-aside with a repository decorator, fail-open (Task 11, part 1)                    | [Task_11](Tasks/Task_11/task_manager)                          |
-| 38  | Dec 5        | Redis: version-key cache invalidation and fixed-window rate limiting (Task 11, part 2)                 | [Task_11](Tasks/Task_11/task_manager)                          |
+| Day    | Date         | Topic                                                                                                  | Code                                                           |
+| ------ | ------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| 1      | Oct 18       | Environment setup, Go basics, hello-world, FizzBuzz CLI                                                | `Days/Day_1`                                                   |
+| 2      | Oct 19       | Structs, methods, interfaces, custom errors, generics                                                  | `Days/Day_2`                                                   |
+| 3      | Oct 20, 2026 | Task 1 (word frequency, palindromes) + Task 2 skeleton                                                 | `Tasks/Task_1`, `Tasks/Task_2/library_management`              |
+| 4      | Oct 21, 2026 | Task 2: Console Library Management System (interfaces, maps, errors)                                   | `Tasks/Task_2/library_management`                              |
+| 5      | Oct 22, 2026 | Gin REST API basics: routing, JSON, handlers, request binding                                          | [Days/Day_5/gin-albums](Days/Day_5/gin-albums)                 |
+| 6      | Oct 23       | Task 3: Gin project structure, in-memory store with mutex, task endpoints                              | [Tasks/Task_3/task_manager_api](Tasks/Task_3/task_manager_api) |
+| 7      | Oct 24, 2026 | Task 3: POST/PUT/DELETE endpoints, validation, consistent errors                                       | Tasks/Task_3/task_manager                                      |
+| 8      | Oct 26       | Postman API documentation, Task 3 finished                                                             | Tasks/Task_3/                                                  |
+| 9      | Oct 27       | MongoDB fundamentals (documents, collections, ObjectID, CRUD, filters)                                 | [Days/Day_9](Days/Day_9)                                       |
+| 10     | Oct 28, 2026 | MongoDB Go driver: connect, context, CRUD                                                              | [Days/Day_10](Days/Day_10)                                     |
+| 11     | Oct 29       | MongoDB in the Task Manager API: connect, GetAll, GetByID, Create                                      | Tasks/Task_4                                                   |
+| 12     | Oct 30, 2026 | Task 4 finished: update/delete with MongoDB, error handling, config                                    | Tasks/Task_4                                                   |
+| 13     | Oct 31       | Authentication vs authorization, bcrypt password hashing, JWT structure                                | Days/Day_13                                                    |
+| 14     | Nov 2        | Registration & login (Task 5, part 1): bcrypt + JWT                                                    | Tasks/Task_5                                                   |
+| 15     | Nov 3, 2026  | Task 5: JWT middleware and role-based access control                                                   | Days/Day_15                                                    |
+| 16     | Nov 4, 2026  | Clean Architecture: layers, dependency rule, Task 5 → Task 6 mapping                                   | Tasks/Task_6                                                   |
+| 17     | Nov 5        | Clean Architecture: Domain and Usecases                                                                | [Tasks/Task_6/task_manager](Tasks/Task_6/task_manager)         |
+| 18     | Nov 6        | Task 6 part 2: Clean Architecture, repositories, infrastructure and delivery layers with manual DI     | [Tasks/Task_6/task_manager](Tasks/Task_6/task_manager)         |
+| 19     | Sat Nov 7    | Task 6 wrap-up: regression check, architecture docs, service tests                                     | Tasks/Task_6/task_manager                                      |
+| 20     | Nov 9        | Testify (assert/require, table-driven tests, suites, mocks) + generating mocks with mockery            | [Days/Day_20](Days/Day_20)                                     |
+| 21     | Nov 10       | Unit-testing usecases with Testify suites and mocks                                                    | Tasks/Task_7/task_manager                                      |
+| 22     | Nov 11       | Controller tests with mocked usecases + httptest (Task 7 complete)                                     | Tasks/Task_7/task_manager                                      |
+| 23     | Nov 12       | Concurrency Lab 1: goroutines, channels, select, WaitGroup, Mutex, race detector                       | [Days/Day_23](Days/Day_23)                                     |
+| 24     | Nov 13       | Worker pools, context cancellation/timeouts, time.Ticker, goleak (concurrency lab 2)                   | [Days/Day_24/concurrency-lab-2](Days/Day_24/concurrency-lab-2) |
+| 25     | Sat Nov 14   | Task 8 part 1: reminders in Clean Architecture (ReminderStatus, atomic claim, Notifier, retry usecase) | [Tasks/Task_8/task_manager](Tasks/Task_8/task_manager)         |
+| 26     | Nov 16       | Task 8 part 2: reminder scheduler + worker pool                                                        | Tasks/Task_8/task_manager                                      |
+| 27     | Nov 17       | Task 8 part 3: graceful shutdown, race-free tests for the scheduler and worker pool                    | Tasks/Task_8/task_manager                                      |
+| 28     | Nov 18       | PostgreSQL basics: SQL, relational modelling, constraints                                              | Days/Day_28                                                    |
+| 29     | Nov 19       | PostgreSQL migrations, indexes and query performance                                                   | Tasks/Task_9                                                   |
+| 30     | Nov 20       | PostgreSQL with pgx and pgxpool, swapping the user repository behind an interface                      | Tasks/Task_9/task_manager                                      |
+| 31     | Nov 21       | Task 9 part 4: Postgres task repository, pagination, ownership, index and pagination benchmarks        | Tasks/Task_9/task_manager                                      |
+| 32     | Nov 29       | Task 9 part 5: Postgres reminder claiming with FOR UPDATE SKIP LOCKED                                  | Tasks/Task_9/task_manager                                      |
+| 33     | Nov 30       | SQL transactions: atomic POST /tasks/reassign + Postgres integration tests (Task 9)                    | Tasks/Task_9/task_manager                                      |
+| 34     | Dec 1        | Docker: images, layers, multi-stage builds, /healthz                                                   | Tasks/Task_10/task_manager                                     |
+| 35     | Dec 2        | Task 10 (2/3): Docker Compose, healthchecks, volumes                                                   | Tasks/Task_10/task_manager                                     |
+| 36     | Dec 3        | Docker Compose: migrations, graceful shutdown, clean-clone test (Task 10 done)                         | [Task_10](Tasks/Task_10/task_manager)                          |
+| 37     | Dec 4        | Redis caching: cache-aside with a repository decorator, fail-open (Task 11, part 1)                    | [Task_11](Tasks/Task_11/task_manager)                          |
+| 38     | Dec 5        | Redis: version-key cache invalidation and fixed-window rate limiting (Task 11, part 2)                 | [Task_11](Tasks/Task_11/task_manager)                          |
+| Day 39 | Dec 7        | Redis refresh-token rotation and testing with miniredis                                                | Days/Day_39                                                    |
 
 ## Day 1 (Oct 18)
 
@@ -1119,6 +1120,38 @@ go test ./...
 docker compose up --build -d
 docker compose logs -f api
 ```
+
+## Day 39 - Redis refresh-token rotation (Task 11 part 3)
+
+**What I built**
+
+- Implemented refresh-token authentication using Redis
+- Configured login to return a short-lived access token (15 minutes) and a refresh token (7 days)
+- Stored only the hash of each refresh token in Redis, with a TTL matching its validity period
+- Implemented the `/refresh` endpoint to rotate refresh tokens by deleting the old token and issuing a new one
+- Implemented the `/logout` endpoint to delete the stored refresh token
+- Added tests using `miniredis` for the Redis rate limiter, cache, and token store
+- Updated the README and Postman collection
+- Documented what happens to Redis data when the server restarts and how persistence is configured
+
+**What I learned**
+
+- Refresh tokens allow clients to obtain new access tokens without requiring users to log in again every time an access token expires
+- Refresh-token rotation improves security by invalidating the previous token whenever a new one is issued
+- Storing only token hashes in Redis reduces the risk of exposing usable refresh tokens if the Redis data is accessed
+- Redis TTL automatically expires stored tokens after their configured lifetime
+- `miniredis` makes it possible to test Redis-dependent functionality without running a real Redis server
+- Redis persistence matters because data stored only in memory can be lost when Redis restarts
+
+**How to run**
+
+1. Start the application dependencies, including PostgreSQL and Redis, using Docker Compose.
+2. Configure the required environment variables.
+3. Start the Go API.
+4. Use the login endpoint to obtain an access token and refresh token.
+5. Call `/refresh` with the refresh token and verify that a new token is issued and the old one is rejected.
+6. Call `/logout` and verify that the old refresh token can no longer be used.
+7. Run the test suite with `go test ./...` to verify the cache, rate limiter, and token store.
 
 ## Follow along
 
