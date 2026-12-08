@@ -72,9 +72,17 @@ func main() {
 		if err != nil {
 			log.Fatalf("postgres: %v", err)
 		}
+
+		// Run database migrations before initializing repositories.
+		if err := Infrastructure.RunMigrations(os.Getenv("DATABASE_URL")); err != nil {
+			pgPool.Close()
+			log.Fatalf("database migrations: %v", err)
+		}
+
 		userRepo = Repositories.NewPostgresUserRepository(pgPool)
 		taskRepo = Repositories.NewPostgresTaskRepository(pgPool)
 		pinger = pgPool
+
 		log.Println("storage: using PostgreSQL for users and tasks")
 
 	case "mongo":
