@@ -1,5 +1,5 @@
 # ---- Build stage ----
-FROM golang:1.26.5-alpine AS build
+FROM golang:1.26.11-alpine AS build
 WORKDIR /src
 
 # Dependencies first: this layer is cached until go.mod/go.sum change.
