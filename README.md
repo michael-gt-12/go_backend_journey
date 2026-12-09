@@ -105,6 +105,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 38  | Dec 5        | Redis: version-key cache invalidation and fixed-window rate limiting (Task 11, part 2)                 | [Task_11](Tasks/Task_11/task_manager)                          |
 | 39  | Dec 7        | Redis refresh-token rotation and testing with miniredis                                                | Tasks/Task_11/task_manager                                     |
 | 40  | Dec 08, 2026 | CI/CD, Docker, Render Deployment & Database Migrations                                                 | Tasks/Task_12/task_manager                                     |
+| 41  | Dec 9        | Task 12: Live deploy on Render, smoke test, deployment docs                                            | Tasks/Task_12/task_manager                                     |
 
 ## Day 1 (Oct 18)
 
@@ -1227,6 +1228,25 @@ docker compose logs -f api
 - [x] Postman registration and login tests pass.
 - [x] Authenticated task creation and retrieval work.
 - [x] Task data persists after restarting the service.
+
+## Day 41 (Dec 9): Task 12, live deploy, smoke test and docs
+
+**What I built**
+
+- `scripts/smoke_test.sh`: a bash smoke test that waits for `/healthz` (up to 2 minutes for cold starts), then registers a unique user, logs in, creates a task, lists tasks, refreshes the token, checks that the old refresh token is rejected (401), and logs out. It exits non-zero on any unexpected status.
+- Ran it against the live API at https://go-backend-journey.onrender.com and it passed end to end.
+- Confirmed Render deploys only after CI checks pass (Auto-Deploy: After CI Checks Pass).
+- `docs/deployment.md`: Render setup (Docker web service, Postgres and Key Value in Frankfurt, all on the free plan), environment variables, migrations at startup, rollback, logs, free-tier limits and the security checklist.
+- Added a Task 12 section to the README with the live URL, CI badge and pipeline diagram.
+
+**What I learned**
+
+- Free Render services sleep after 15 minutes idle, so a smoke test must retry `/healthz` instead of failing on the first cold request.
+- Gating auto-deploy on CI means a red build can never reach production.
+- Free Postgres expires 30 days after creation, and Key Value is lost on restart, so I documented both and planned for them.
+
+**How to run**
+bash scripts/smoke_test.sh https://go-backend-journey.onrender.com
 
 ## Follow along
 
