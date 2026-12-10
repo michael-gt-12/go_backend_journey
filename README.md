@@ -106,6 +106,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 39  | Dec 7        | Redis refresh-token rotation and testing with miniredis                                                | Tasks/Task_11/task_manager                                     |
 | 40  | Dec 08, 2026 | CI/CD, Docker, Render Deployment & Database Migrations                                                 | Tasks/Task_12/task_manager                                     |
 | 41  | Dec 9        | Task 12: Live deploy on Render, smoke test, deployment docs                                            | Tasks/Task_12/task_manager                                     |
+| 42  | Dec 10       | SupportDesk AI: spec, data model, LLM interface                                                        | Projects/SupportDesk_AI                                        |
 
 ## Day 1 (Oct 18)
 
@@ -1247,6 +1248,31 @@ docker compose logs -f api
 
 **How to run**
 bash scripts/smoke_test.sh https://go-backend-journey.onrender.com
+
+## Day 42: SupportDesk AI, spec, data model and LLM interface
+
+**What I built**
+
+- SRS for an AI support-ticket triage service
+- ERD and API endpoint table
+- Project scaffold with Clean Architecture, Docker Compose and Postgres migrations
+- `LLMClient` interface with a `FakeClient` and an `OllamaClient`
+- A triage usecase tested through the `FakeClient`
+- CI workflow for the project
+
+**What I learned**
+
+- Putting the LLM behind an interface keeps usecases independent of the provider
+- A fake client makes tests fast and repeatable, with no real model needed
+- Writing requirements first makes the scope and the daily tasks clear
+
+**How to run**
+
+```bash
+cd Projects/SupportDesk_AI
+go test ./...
+docker compose up --build
+```
 
 ## Follow along
 
