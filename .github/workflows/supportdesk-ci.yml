@@ -1,0 +1,72 @@
+name: SupportDesk AI CI
+
+on:
+  push:
+    paths:
+      - "Projects/SupportDesk_AI/**"
+      - ".github/workflows/supportdesk-ci.yml"
+  pull_request:
+    paths:
+      - "Projects/SupportDesk_AI/**"
+      - ".github/workflows/supportdesk-ci.yml"
+
+defaults:
+  run:
+    working-directory: Projects/SupportDesk_AI
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: supportdesk_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/supportdesk_test?sslmode=disable
+      JWT_SECRET: ci-only-not-a-real-secret
+      WEBHOOK_SECRET: ci-only-webhook-secret
+      LLM_PROVIDER: fake
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Projects/SupportDesk_AI/go.mod
+          cache-dependency-path: Projects/SupportDesk_AI/go.sum
+
+      - name: Install golang-migrate
+        run: |
+          curl -sSL https://github.com/golang-migrate/migrate/releases/download/v4.18.3/migrate.linux-amd64.tar.gz | tar xz
+          sudo mv migrate /usr/local/bin/migrate
+
+      - name: Run migrations on the test DB
+        run: migrate -path migrations -database "$DATABASE_URL" up
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -t supportdesk-ai:ci Projects/SupportDesk_AI
+
