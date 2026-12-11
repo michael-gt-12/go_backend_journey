@@ -10,9 +10,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supportdesk_ai/Delivery/controllers"
+	"supportdesk_ai/Delivery/routers"
 	infrastructure "supportdesk_ai/Infrastructure"
+	repositories "supportdesk_ai/Repositories"
+	usecases "supportdesk_ai/Usecases"
 )
 
 func main() {
@@ -33,16 +37,38 @@ func main() {
 		log.Fatalf("invalid LLM configuration: %v", err)
 	}
 
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+	webhookSecret := os.Getenv("WEBHOOK_SECRET")
+	if webhookSecret == "" {
+		log.Fatal("WEBHOOK_SECRET is required")
+	}
+
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelStartup()
+
+	pool, err := pgxpool.New(startupCtx, databaseURL)
+	if err != nil {
+		log.Fatalf("connect database: %v", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(startupCtx); err != nil {
+		log.Fatalf("ping database: %v", err)
+	}
+
+	ticketRepo := repositories.NewPostgresTicketRepository(pool)
+	webhookUC := usecases.NewWebhookUsecase(ticketRepo, 5*time.Second)
+	webhookCtrl := controllers.NewWebhookController(webhookUC, webhookSecret)
+
+	r := routers.SetupRouter(pool, webhookCtrl)
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-
-	r := gin.New()
-	r.Use(gin.Recovery())
-	r.GET("/healthz", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
 
 	srv := &http.Server{
 		Addr:              "0.0.0.0:" + port,
@@ -67,4 +93,3 @@ func main() {
 		log.Printf("graceful shutdown error: %v", err)
 	}
 }
-
