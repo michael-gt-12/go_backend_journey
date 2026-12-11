@@ -107,6 +107,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 40  | Dec 08, 2026 | CI/CD, Docker, Render Deployment & Database Migrations                                                 | Tasks/Task_12/task_manager                                     |
 | 41  | Dec 9        | Task 12: Live deploy on Render, smoke test, deployment docs                                            | Tasks/Task_12/task_manager                                     |
 | 42  | Dec 10       | SupportDesk AI: spec, data model, LLM interface                                                        | Projects/SupportDesk_AI                                        |
+| 43  | Fri, Dec 11  | AI Project 1 (SupportDesk AI): signed webhooks, idempotency, job queue                                 | [Projects/SupportDesk_AI](./Projects/SupportDesk_AI)           |
 
 ## Day 1 (Oct 18)
 
@@ -1272,6 +1273,40 @@ bash scripts/smoke_test.sh https://go-backend-journey.onrender.com
 cd Projects/SupportDesk_AI
 go test ./...
 docker compose up --build
+```
+
+## Day 43: SupportDesk AI, signed webhooks and idempotency (Dec 11)
+
+**Folder:** `Projects/SupportDesk_AI`
+
+### What I built
+
+- `POST /webhooks/tickets` with HMAC-SHA256 signature verification over the raw body
+- Timestamp check that rejects requests more than 5 minutes off
+- Payload validation and a 64 KB body limit
+- Idempotent intake: the event and ticket are saved in one transaction (202 for new, 200 for a replay)
+- A Postgres job queue claim query using `FOR UPDATE SKIP LOCKED`
+- A PowerShell script to sign and send test webhooks
+- Tests for bad signature, tampered body, stale timestamp and replay
+
+### What I learned
+
+- The signature must be checked on the raw bytes, before parsing the JSON
+- Signatures are compared in constant time (`hmac.Equal`) to avoid timing attacks
+- Webhooks can arrive more than once, so a unique `event_id` stops duplicate tickets
+
+### How to run
+
+```bash
+cd Projects/SupportDesk_AI
+cp .env.example .env   # set JWT_SECRET and WEBHOOK_SECRET
+docker compose up --build
+```
+
+Run the tests:
+
+```bash
+go test ./...
 ```
 
 ## Follow along
