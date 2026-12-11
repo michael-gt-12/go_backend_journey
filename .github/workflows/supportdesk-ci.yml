@@ -42,7 +42,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: Projects/SupportDesk_AI/go.sum
 
       - name: Install golang-migrate
