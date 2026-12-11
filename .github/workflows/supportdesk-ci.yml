@@ -68,5 +68,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: docker build
-        run: docker build -t supportdesk-ai:ci Projects/SupportDesk_AI
+        run: docker build -t supportdesk-ai:ci .
 
