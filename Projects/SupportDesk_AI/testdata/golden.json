@@ -1,0 +1,82 @@
+[
+  {
+    "id": "gold_01",
+    "subject": "Charged twice for monthly Pro plan",
+    "body": "I just checked my bank statement and see two identical charges of $49 from SupportDesk today. Please refund the duplicate charge.",
+    "customer_email": "maya.lin@example.com",
+    "expected_category": "billing",
+    "expected_priority": "high"
+  },
+  {
+    "id": "gold_02",
+    "subject": "Production API returning 502 Bad Gateway",
+    "body": "All webhook deliveries to our production workspace have been failing with 502 errors for the past 20 minutes. Our checkout flow is completely blocked.",
+    "customer_email": "ops@acme-shop.example.com",
+    "expected_category": "technical",
+    "expected_priority": "urgent"
+  },
+  {
+    "id": "gold_03",
+    "subject": "Locked out after resetting 2FA",
+    "body": "I got a new phone and no longer have my authenticator app. My backup codes are not working either so I cannot sign in.",
+    "customer_email": "daniel.k@example.com",
+    "expected_category": "account",
+    "expected_priority": "high"
+  },
+  {
+    "id": "gold_04",
+    "subject": "Dark mode for dashboard",
+    "body": "Would love a dark theme option in the agent review console. Not urgent, just easier on the eyes at night.",
+    "customer_email": "sara.m@example.com",
+    "expected_category": "feature_request",
+    "expected_priority": "low"
+  },
+  {
+    "id": "gold_05",
+    "subject": "CSV export missing timestamps, workaround exists",
+    "body": "When I export tickets to CSV the created_at column is blank, though I can still copy the dates from the JSON API endpoint.",
+    "customer_email": "alex.t@example.com",
+    "expected_category": "technical",
+    "expected_priority": "medium"
+  },
+  {
+    "id": "gold_06",
+    "subject": "Need receipt for last month AND unauthorized login alert",
+    "body": "First, can you send my November PDF invoice? Also, I just got an email saying someone logged into my account from an unknown IP and changed my API key!",
+    "customer_email": "priya.n@example.com",
+    "expected_category": "account",
+    "expected_priority": "urgent"
+  },
+  {
+    "id": "gold_07",
+    "subject": "THIS IS RIDICULOUS!!",
+    "body": "Your app crashed THREE TIMES while I was trying to cancel my subscription and you STILL billed me!! Fix this immediately or I am disputing it with my bank!!",
+    "customer_email": "angry.user@example.com",
+    "expected_category": "billing",
+    "expected_priority": "high"
+  },
+  {
+    "id": "gold_08",
+    "subject": "Problem with login / Problema de inicio de sesion",
+    "body": "Hola, I keep getting 'invalid token' when clicking the password reset link. Por favor help me regain access.",
+    "customer_email": "carlos.r@example.com",
+    "expected_category": "account",
+    "expected_priority": "high"
+  },
+  {
+    "id": "gold_09",
+    "subject": "Where are your offices located?",
+    "body": "Hi, I am writing a vendor compliance form and need your company mailing address and support hours.",
+    "customer_email": "compliance@example.com",
+    "expected_category": "other",
+    "expected_priority": "low"
+  },
+  {
+    "id": "gold_10",
+    "subject": "Webhook retry schedule option",
+    "body": "It would be helpful if we could configure custom retry intervals in the webhook settings page.",
+    "customer_email": "dev@example.com",
+    "expected_category": "feature_request",
+    "expected_priority": "low"
+  }
+]

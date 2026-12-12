@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,24 +16,26 @@ import (
 
 	"supportdesk_ai/Delivery/controllers"
 	"supportdesk_ai/Delivery/routers"
+	"supportdesk_ai/Delivery/workers"
 	infrastructure "supportdesk_ai/Infrastructure"
 	repositories "supportdesk_ai/Repositories"
 	usecases "supportdesk_ai/Usecases"
 )
 
 func main() {
-	timeout := 60 * time.Second
-	if raw := os.Getenv("LLM_TIMEOUT"); raw != "" {
-		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
-			timeout = parsed
-		}
-	}
+	timeout := parseDurationEnv("LLM_TIMEOUT", 60*time.Second)
+	geminiRPM := parseIntEnv("GEMINI_RPM", 10)
+	workerCount := parseIntEnv("WORKER_COUNT", 2)
+	pollInterval := parseDurationEnv("POLL_INTERVAL", 2*time.Second)
 
-	_, err := infrastructure.NewLLMClient(infrastructure.LLMConfig{
-		Provider:    os.Getenv("LLM_PROVIDER"),
-		OllamaURL:   os.Getenv("OLLAMA_URL"),
-		OllamaModel: os.Getenv("OLLAMA_MODEL"),
-		Timeout:     timeout,
+	llmClient, err := infrastructure.NewLLMClient(infrastructure.LLMConfig{
+		Provider:     os.Getenv("LLM_PROVIDER"),
+		OllamaURL:    os.Getenv("OLLAMA_URL"),
+		OllamaModel:  os.Getenv("OLLAMA_MODEL"),
+		GeminiAPIKey: os.Getenv("GEMINI_API_KEY"),
+		GeminiModel:  os.Getenv("GEMINI_MODEL"),
+		GeminiRPM:    geminiRPM,
+		Timeout:      timeout,
 	})
 	if err != nil {
 		log.Fatalf("invalid LLM configuration: %v", err)
@@ -59,10 +63,19 @@ func main() {
 		log.Fatalf("ping database: %v", err)
 	}
 
+	promptVersion := "v1"
+	systemPrompt := ""
+	if rawPrompt, err := os.ReadFile("prompts/triage_v1.txt"); err == nil {
+		systemPrompt = strings.TrimSpace(string(rawPrompt))
+	} else {
+		log.Printf("warning: could not read prompts/triage_v1.txt (%v); using built-in default prompt", err)
+	}
+
 	ticketRepo := repositories.NewPostgresTicketRepository(pool)
 	webhookUC := usecases.NewWebhookUsecase(ticketRepo, 5*time.Second)
-	webhookCtrl := controllers.NewWebhookController(webhookUC, webhookSecret)
+	triageUC := usecases.NewTriageUsecaseWithPrompt(llmClient, promptVersion, systemPrompt, timeout)
 
+	webhookCtrl := controllers.NewWebhookController(webhookUC, webhookSecret)
 	r := routers.SetupRouter(pool, webhookCtrl)
 
 	port := os.Getenv("PORT")
@@ -79,17 +92,48 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	workerPool := workers.NewTriageWorkerPool(ticketRepo, triageUC, workers.TriageWorkerConfig{
+		WorkerCount:  workerCount,
+		PollInterval: pollInterval,
+		JobTimeout:   timeout + 15*time.Second,
+	})
+	workerPool.Start(ctx)
+
 	go func() {
-		log.Printf("SupportDesk AI listening on 0.0.0.0:%s", port)
+		log.Printf("SupportDesk AI listening on 0.0.0.0:%s (workers=%d)", port, workerCount)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}
 	}()
 
 	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	log.Println("shutting down SupportDesk AI...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("graceful shutdown error: %v", err)
+		log.Printf("graceful HTTP shutdown error: %v", err)
 	}
+	if err := workerPool.StopAndWait(shutdownCtx); err != nil {
+		log.Printf("worker pool shutdown timeout: %v", err)
+	}
+}
+
+func parseDurationEnv(key string, fallback time.Duration) time.Duration {
+	if raw := os.Getenv(key); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func parseIntEnv(key string, fallback int) int {
+	if raw := os.Getenv(key); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
 }

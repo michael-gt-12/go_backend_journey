@@ -42,6 +42,22 @@ func (r *stubTicketRepo) ClaimNextTicket(_ context.Context) (*domain.Ticket, err
 	return nil, nil
 }
 
+func (r *stubTicketRepo) SaveTriageSuccess(_ context.Context, _ string, _ domain.TriageResult) error {
+	return nil
+}
+
+func (r *stubTicketRepo) MarkTicketNeedsHuman(_ context.Context, _ string) error {
+	return nil
+}
+
+func (r *stubTicketRepo) RequeueTicketForRetry(_ context.Context, _ string, _ bool) error {
+	return nil
+}
+
+func (r *stubTicketRepo) RecoverStuckTickets(_ context.Context, _ time.Duration) (int64, error) {
+	return 0, nil
+}
+
 func setupWebhookTestRouter(secret string, fixedNow time.Time) (*gin.Engine, *stubTicketRepo) {
 	gin.SetMode(gin.TestMode)
 	repo := newStubTicketRepo()

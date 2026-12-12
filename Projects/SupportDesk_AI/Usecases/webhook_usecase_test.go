@@ -46,6 +46,22 @@ func (r *inMemoryTicketRepo) ClaimNextTicket(_ context.Context) (*domain.Ticket,
 	return nil, nil
 }
 
+func (r *inMemoryTicketRepo) SaveTriageSuccess(_ context.Context, _ string, _ domain.TriageResult) error {
+	return nil
+}
+
+func (r *inMemoryTicketRepo) MarkTicketNeedsHuman(_ context.Context, _ string) error {
+	return nil
+}
+
+func (r *inMemoryTicketRepo) RequeueTicketForRetry(_ context.Context, _ string, _ bool) error {
+	return nil
+}
+
+func (r *inMemoryTicketRepo) RecoverStuckTickets(_ context.Context, _ time.Duration) (int64, error) {
+	return 0, nil
+}
+
 func TestWebhookUsecase_IngestTicket_Idempotency(t *testing.T) {
 	repo := newInMemoryTicketRepo()
 	uc := NewWebhookUsecase(repo, 2*time.Second)

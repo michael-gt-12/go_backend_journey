@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"time"
 )
 
 var (
@@ -56,9 +57,13 @@ type WebhookIngestResult struct {
 	Replay   bool
 }
 
-// TicketRepository defines persistence operations for tickets and webhook events.
+// TicketRepository defines persistence operations for tickets, webhook events, and triage results.
 type TicketRepository interface {
 	IngestWebhookTicket(ctx context.Context, input WebhookTicketInput) (WebhookIngestResult, error)
 	ClaimNextTicket(ctx context.Context) (*Ticket, error)
+	SaveTriageSuccess(ctx context.Context, ticketID string, result TriageResult) error
+	MarkTicketNeedsHuman(ctx context.Context, ticketID string) error
+	RequeueTicketForRetry(ctx context.Context, ticketID string, decrementAttempt bool) error
+	RecoverStuckTickets(ctx context.Context, staleAfter time.Duration) (int64, error)
 }
 

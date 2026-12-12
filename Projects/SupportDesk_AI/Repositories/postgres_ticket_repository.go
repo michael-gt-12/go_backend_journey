@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -125,5 +126,112 @@ func (r *PostgresTicketRepository) ClaimNextTicket(ctx context.Context) (*domain
 	}
 	t.Status = domain.TicketStatus(status)
 	return &t, nil
+}
+
+// SaveTriageSuccess persists the triage result and marks the ticket triaged in one transaction.
+func (r *PostgresTicketRepository) SaveTriageSuccess(ctx context.Context, ticketID string, result domain.TriageResult) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin save triage tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO triage_results (
+			ticket_id, category, priority, summary, suggested_reply,
+			confidence, prompt_version, model, latency_ms
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`,
+		ticketID,
+		derefCategory(result.Category),
+		derefPriority(result.Priority),
+		result.Summary,
+		result.SuggestedReply,
+		result.Confidence,
+		result.PromptVersion,
+		result.Model,
+		result.LatencyMS,
+	)
+	if err != nil {
+		return fmt.Errorf("insert triage_result: %w", err)
+	}
+
+	_, err = tx.Exec(ctx,
+		`UPDATE tickets SET status = $1, updated_at = now() WHERE id = $2`,
+		string(domain.StatusTriaged),
+		ticketID,
+	)
+	if err != nil {
+		return fmt.Errorf("mark ticket triaged: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit save triage tx: %w", err)
+	}
+	return nil
+}
+
+// MarkTicketNeedsHuman marks a ticket as needs_human when triage fails validation or exhausts retries.
+func (r *PostgresTicketRepository) MarkTicketNeedsHuman(ctx context.Context, ticketID string) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET status = $1, updated_at = now() WHERE id = $2`,
+		string(domain.StatusNeedsHuman),
+		ticketID,
+	)
+	if err != nil {
+		return fmt.Errorf("mark ticket needs_human: %w", err)
+	}
+	return nil
+}
+
+// RequeueTicketForRetry returns a processing ticket to received (optionally refunding the attempt on 429).
+func (r *PostgresTicketRepository) RequeueTicketForRetry(ctx context.Context, ticketID string, decrementAttempt bool) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE tickets
+		SET status = $1,
+		    claimed_at = NULL,
+		    attempts = CASE WHEN $2 THEN GREATEST(attempts - 1, 0) ELSE attempts END,
+		    updated_at = now()
+		WHERE id = $3
+	`, string(domain.StatusReceived), decrementAttempt, ticketID)
+	if err != nil {
+		return fmt.Errorf("requeue ticket: %w", err)
+	}
+	return nil
+}
+
+// RecoverStuckTickets resets tickets stuck in processing longer than staleAfter back to received (FR-20).
+func (r *PostgresTicketRepository) RecoverStuckTickets(ctx context.Context, staleAfter time.Duration) (int64, error) {
+	cutoff := time.Now().Add(-staleAfter)
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE tickets
+		SET status = $1,
+		    claimed_at = NULL,
+		    updated_at = now()
+		WHERE status = $2
+		  AND claimed_at IS NOT NULL
+		  AND claimed_at < $3
+	`, string(domain.StatusReceived), string(domain.StatusProcessing), cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("recover stuck tickets: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func derefCategory(c *domain.Category) *string {
+	if c == nil {
+		return nil
+	}
+	s := string(*c)
+	return &s
+}
+
+func derefPriority(p *domain.Priority) *string {
+	if p == nil {
+		return nil
+	}
+	s := string(*p)
+	return &s
 }
 
