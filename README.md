@@ -109,6 +109,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 42     | Dec 10       | SupportDesk AI: spec, data model, LLM interface                                                        | Projects/SupportDesk_AI                                        |
 | 43     | Fri, Dec 11  | AI Project 1 (SupportDesk AI): signed webhooks, idempotency, job queue                                 | [Projects/SupportDesk_AI](./Projects/SupportDesk_AI)           |
 | Day 44 | Sat Dec 12   | SupportDesk AI: LLM triage worker with validated output                                                | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
+| 45     | Mon Dec 14   | LLM evaluation with a golden dataset + auth endpoints                                                  | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
 
 ## Day 1 (Oct 18)
 
@@ -1341,6 +1342,45 @@ docker compose exec db psql -U support -d supportdesk -c "SELECT t.subject, t.st
 
 # tests with the race detector
 docker run --rm -v "${PWD}:/src" -w /src golang:1.26 go test -race ./...
+```
+
+## Day 45: Evaluating the LLM triage (SupportDesk AI)
+
+**What I built**
+
+- Auth endpoints (carried over from the buffer day): register, login, refresh token rotation and logout
+- A golden dataset of 32 invented, labelled tickets, covering two-issue tickets, angry tone, non-English words and a prompt-injection attempt
+- `cmd/eval`, which reports category accuracy, priority accuracy, invalid JSON rate and average latency
+- A second triage prompt (`prompts/triage_v2.txt`), now used by the app
+
+**Results** (gemini-3.5-flash-lite, 32 tickets)
+
+| Prompt | Category | Priority | Invalid JSON | Avg latency |
+| ------ | -------- | -------- | ------------ | ----------- |
+| v1     | 90.6%    | 78.1%    | 3.1%         | 5964 ms     |
+| v2     | 93.8%    | 87.5%    | 3.1%         | 5958 ms     |
+
+v2 was written after seeing the v1 results and scored on the same tickets, so it may do less well on new ones.
+
+**What I learned**
+
+- A golden dataset turns "this prompt seems better" into a number I can compare
+- Clear category boundaries and priority rules in the prompt improved the scores, especially priority
+- Single-use refresh tokens need the delete and insert in one transaction
+
+**How to run**
+
+```powershell
+cd Projects\SupportDesk_AI
+
+# Evaluate both prompts (needs GEMINI_API_KEY in .env)
+go run ./cmd/eval -provider gemini
+
+# Start the app
+docker compose up --build -d
+
+# Run all tests with the race detector (truncates the dev database tables)
+docker run --rm --network supportdesk_ai_default --env-file .env -v "${PWD}:/src" -w /src golang:1.26 go test -race -v ./...
 ```
 
 ## Follow along
