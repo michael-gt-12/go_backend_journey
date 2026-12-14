@@ -16,7 +16,11 @@ type HealthPinger interface {
 }
 
 // SetupRouter configures all HTTP routes for SupportDesk AI.
-func SetupRouter(db HealthPinger, webhookCtrl *controllers.WebhookController) *gin.Engine {
+func SetupRouter(
+	db HealthPinger,
+	webhookCtrl *controllers.WebhookController,
+	authCtrl *controllers.AuthController,
+) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 
@@ -32,10 +36,16 @@ func SetupRouter(db HealthPinger, webhookCtrl *controllers.WebhookController) *g
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
+	if authCtrl != nil {
+		r.POST("/register", authCtrl.Register)
+		r.POST("/login", authCtrl.Login)
+		r.POST("/refresh", authCtrl.Refresh)
+		r.POST("/logout", authCtrl.Logout)
+	}
+
 	if webhookCtrl != nil {
 		r.POST("/webhooks/tickets", webhookCtrl.HandleTicketWebhook)
 	}
 
 	return r
 }
-

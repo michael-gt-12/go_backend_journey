@@ -50,6 +50,13 @@ func main() {
 		log.Fatal("WEBHOOK_SECRET is required")
 	}
 
+	accessTTL := parseDurationEnv("ACCESS_TOKEN_TTL", 15*time.Minute)
+	refreshTTL := parseDurationEnv("REFRESH_TOKEN_TTL", 168*time.Hour)
+	tokenSvc, err := infrastructure.NewJWTService(os.Getenv("JWT_SECRET"), accessTTL)
+	if err != nil {
+		log.Fatalf("invalid JWT configuration: %v", err)
+	}
+
 	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelStartup()
 
@@ -63,20 +70,23 @@ func main() {
 		log.Fatalf("ping database: %v", err)
 	}
 
-	promptVersion := "v1"
+	promptVersion := "v2"
 	systemPrompt := ""
-	if rawPrompt, err := os.ReadFile("prompts/triage_v1.txt"); err == nil {
+	if rawPrompt, err := os.ReadFile("prompts/triage_v2.txt"); err == nil {
 		systemPrompt = strings.TrimSpace(string(rawPrompt))
 	} else {
-		log.Printf("warning: could not read prompts/triage_v1.txt (%v); using built-in default prompt", err)
+		log.Printf("warning: could not read prompts/triage_v2.txt (%v); using built-in default prompt", err)
 	}
 
 	ticketRepo := repositories.NewPostgresTicketRepository(pool)
+	authRepo := repositories.NewPostgresAuthRepository(pool)
 	webhookUC := usecases.NewWebhookUsecase(ticketRepo, 5*time.Second)
 	triageUC := usecases.NewTriageUsecaseWithPrompt(llmClient, promptVersion, systemPrompt, timeout)
+	authUC := usecases.NewAuthUsecase(authRepo, infrastructure.NewBcryptHasher(), tokenSvc, refreshTTL, 5*time.Second)
 
 	webhookCtrl := controllers.NewWebhookController(webhookUC, webhookSecret)
-	r := routers.SetupRouter(pool, webhookCtrl)
+	authCtrl := controllers.NewAuthController(authUC, tokenSvc)
+	r := routers.SetupRouter(pool, webhookCtrl, authCtrl)
 
 	port := os.Getenv("PORT")
 	if port == "" {
