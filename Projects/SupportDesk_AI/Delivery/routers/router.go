@@ -8,6 +8,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"supportdesk_ai/Delivery/controllers"
+	"supportdesk_ai/Delivery/middleware"
+	domain "supportdesk_ai/Domain"
 )
 
 // HealthPinger checks backing service readiness.
@@ -20,6 +22,8 @@ func SetupRouter(
 	db HealthPinger,
 	webhookCtrl *controllers.WebhookController,
 	authCtrl *controllers.AuthController,
+	reviewCtrl *controllers.ReviewController,
+	tokens domain.TokenService,
 ) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -45,6 +49,14 @@ func SetupRouter(
 
 	if webhookCtrl != nil {
 		r.POST("/webhooks/tickets", webhookCtrl.HandleTicketWebhook)
+	}
+
+	if reviewCtrl != nil && tokens != nil {
+		ticketsGroup := r.Group("/tickets")
+		ticketsGroup.Use(middleware.JWTAuth(tokens))
+		ticketsGroup.GET("", reviewCtrl.ListTickets)
+		ticketsGroup.GET("/:id", reviewCtrl.GetTicket)
+		ticketsGroup.PATCH("/:id", reviewCtrl.ReviewTicket)
 	}
 
 	return r

@@ -83,10 +83,12 @@ func main() {
 	webhookUC := usecases.NewWebhookUsecase(ticketRepo, 5*time.Second)
 	triageUC := usecases.NewTriageUsecaseWithPrompt(llmClient, promptVersion, systemPrompt, timeout)
 	authUC := usecases.NewAuthUsecase(authRepo, infrastructure.NewBcryptHasher(), tokenSvc, refreshTTL, 5*time.Second)
+	reviewUC := usecases.NewReviewUsecase(ticketRepo, 5*time.Second)
 
 	webhookCtrl := controllers.NewWebhookController(webhookUC, webhookSecret)
 	authCtrl := controllers.NewAuthController(authUC, tokenSvc)
-	r := routers.SetupRouter(pool, webhookCtrl, authCtrl)
+	reviewCtrl := controllers.NewReviewController(reviewUC)
+	r := routers.SetupRouter(pool, webhookCtrl, authCtrl, reviewCtrl, tokenSvc)
 
 	port := os.Getenv("PORT")
 	if port == "" {

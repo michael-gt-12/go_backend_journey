@@ -63,23 +63,23 @@ type TriageOutput struct {
 
 // TriageResult represents a persisted triage record and optional agent review.
 type TriageResult struct {
-	ID             string
-	TicketID       string
-	Category       *Category
-	Priority       *Priority
-	Summary        *string
-	SuggestedReply *string
-	Confidence     *float64
-	PromptVersion  *string
-	Model          *string
-	LatencyMS      *int
-	FinalCategory  *Category
-	FinalPriority  *Priority
-	FinalReply     *string
-	ReviewAction   *string
-	ReviewedBy     *string
-	ReviewedAt     *time.Time
-	CreatedAt      time.Time
+	ID             string     `json:"id"`
+	TicketID       string     `json:"ticket_id"`
+	Category       *Category  `json:"category,omitempty"`
+	Priority       *Priority  `json:"priority,omitempty"`
+	Summary        *string    `json:"summary,omitempty"`
+	SuggestedReply *string    `json:"suggested_reply,omitempty"`
+	Confidence     *float64   `json:"confidence,omitempty"`
+	PromptVersion  *string    `json:"prompt_version,omitempty"`
+	Model          *string    `json:"model,omitempty"`
+	LatencyMS      *int       `json:"latency_ms,omitempty"`
+	FinalCategory  *Category  `json:"final_category,omitempty"`
+	FinalPriority  *Priority  `json:"final_priority,omitempty"`
+	FinalReply     *string    `json:"final_reply,omitempty"`
+	ReviewAction   *string    `json:"review_action,omitempty"`
+	ReviewedBy     *string    `json:"reviewed_by,omitempty"`
+	ReviewedAt     *time.Time `json:"reviewed_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 var (
