@@ -2,7 +2,21 @@
 
 An AI-powered customer support ticket triage backend built in Go following Clean Architecture.
 
-> **Full SRS:** [spec.md](./spec.md)
+> **Full SRS:** [spec.md](./spec.md) · **Live Demo:** https://go-backend-journey-1.onrender.com (`LLM_PROVIDER=gemini`, `gemini-3.5-flash-lite`)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Source["Source System"] -->|"POST /webhooks/tickets (HMAC-SHA256)"| API["Gin API"]
+    API -->|"Tx: webhook_events + tickets (received)"| DB[("PostgreSQL")]
+    DB -->|"FOR UPDATE SKIP LOCKED"| Workers["Triage Worker Pool"]
+    Workers -->|"LLMClient (Fake | Ollama | Gemini)"| LLM["LLM Provider"]
+    LLM -->|"Validated JSON / needs_human"| Workers
+    Workers -->|"triage_results"| DB
+    Agent["Agent / Admin"] -->|"JWT: GET/PATCH /tickets"| API
+    API --> DB
+```
 
 ## Problem & Solution
 
@@ -104,6 +118,17 @@ erDiagram
 
 Error format everywhere: `{"error": "message"}`.
 
+## Prompt Evaluation (`cmd/eval`)
+
+Evaluated on 32 hand-labelled tickets ([testdata/golden.json](./testdata/golden.json)) using `gemini-3.5-flash-lite` (see full report in [docs/evals.md](./docs/evals.md)):
+
+| Prompt | Model | Tickets | Category Accuracy | Priority Accuracy | Invalid JSON Rate | Avg Latency |
+| ------ | ----- | ------- | ----------------- | ----------------- | ----------------- | ----------- |
+| `v1` (`prompts/triage_v1.txt`) | `gemini-3.5-flash-lite` | 32 | 90.6% (29/32) | 78.1% (25/32) | 3.1% (1/32) | 5,964 ms |
+| **`v2` (`prompts/triage_v2.txt`)** | `gemini-3.5-flash-lite` | 32 | **93.8% (30/32)** | **87.5% (28/32)** | 3.1% (1/32) | 5,958 ms |
+
+Selected prompt in production: **`v2`**.
+
 ## Quick Start
 
 ```bash
@@ -114,5 +139,5 @@ go test -race ./...
 
 ## LLM Provider Note
 
-All automated tests and CI run with `LLM_PROVIDER=fake` (`FakeClient`). Local runs support `LLM_PROVIDER=ollama` (`OllamaClient`), and hosted runs support `LLM_PROVIDER=gemini` (`GeminiClient`).
+All automated tests and CI run with `LLM_PROVIDER=fake` (`FakeClient`). Local runs support `LLM_PROVIDER=ollama` (`OllamaClient`), and the live Render demo (`https://go-backend-journey-1.onrender.com`) runs with `LLM_PROVIDER=gemini` (`GeminiClient` with `gemini-3.5-flash-lite`).
 
