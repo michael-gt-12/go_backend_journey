@@ -110,6 +110,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 43     | Fri, Dec 11  | AI Project 1 (SupportDesk AI): signed webhooks, idempotency, job queue                                 | [Projects/SupportDesk_AI](./Projects/SupportDesk_AI)           |
 | Day 44 | Sat Dec 12   | SupportDesk AI: LLM triage worker with validated output                                                | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
 | 45     | Mon Dec 14   | LLM evaluation with a golden dataset + auth endpoints                                                  | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
+| 46     | Dec 15       | SupportDesk AI: review API, tests, deploy on Render (Project 1 shipped)                                | Projects/SupportDesk_AI                                        |
 
 ## Day 1 (Oct 18)
 
@@ -1382,6 +1383,42 @@ docker compose up --build -d
 # Run all tests with the race detector (truncates the dev database tables)
 docker run --rm --network supportdesk_ai_default --env-file .env -v "${PWD}:/src" -w /src golang:1.26 go test -race -v ./...
 ```
+
+## Day 46 (Dec 15): SupportDesk AI review API, tests and deployment
+
+**What I built**
+
+- JWT-protected `/tickets` endpoints (401 without a valid token).
+- `GET /tickets` with `status`, `category` and `priority` filters, `page` and `limit`, and the `X-Total-Count`, `X-Page` and `X-Limit` headers.
+- `GET /tickets/:id` returns the ticket with its triage result (404 if unknown).
+- `PATCH /tickets/:id` to accept or edit the AI suggestion. The original model output is never overwritten; agent edits go in separate `final_*` columns. Tickets that are not triaged yet return 409.
+- Usecase unit tests plus an integration test for webhook, worker and result using `FakeClient`.
+- Deployed on Render (Docker web service, Free plan) at https://go-backend-journey-1.onrender.com/healthz
+- Migrations now run at app startup, because the free tier has no pre-deploy command and the tables were missing on the first deploy.
+- Release tag: `supportdesk-v1.0`
+
+**What I learned**
+
+1. A health check that only pings the database can report healthy while the schema is missing. Running migrations at startup fixes this.
+2. Keeping the model's output and the agent's edits in separate columns keeps the data usable for the next evaluation.
+3. On Render's free tier the workers sleep with the service, so tickets stay `received` until it wakes up.
+
+**Eval results (prompt v1 → v2)**
+
+- Category accuracy: 90.6% → 93.8%
+- Priority accuracy: 78.1% → 87.5%
+- Invalid JSON rate: 3.1% for both
+
+**How to run**
+
+```bash
+cd Projects/SupportDesk_AI
+cp .env.example .env      # set JWT_SECRET and WEBHOOK_SECRET
+docker compose up --build
+curl.exe http://localhost:8080/healthz
+```
+
+**Live demo:** https://go-backend-journey-1.onrender.com (the demo uses `LLM_PROVIDER=gemini`; the first request after 15 minutes idle takes about a minute to wake up).
 
 ## Follow along
 
