@@ -20,6 +20,7 @@ import (
 	infrastructure "supportdesk_ai/Infrastructure"
 	repositories "supportdesk_ai/Repositories"
 	usecases "supportdesk_ai/Usecases"
+	"supportdesk_ai/migrations"
 )
 
 func main() {
@@ -68,6 +69,14 @@ func main() {
 
 	if err := pool.Ping(startupCtx); err != nil {
 		log.Fatalf("ping database: %v", err)
+	}
+
+	if applied, err := infrastructure.RunMigrations(migrations.FS, databaseURL); err != nil {
+		log.Fatalf("database migrations failed: %v", err)
+	} else if applied {
+		log.Println("database migrations applied")
+	} else {
+		log.Println("database migrations up to date")
 	}
 
 	promptVersion := "v2"
