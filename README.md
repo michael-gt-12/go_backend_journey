@@ -111,6 +111,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | Day 44 | Sat Dec 12   | SupportDesk AI: LLM triage worker with validated output                                                | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
 | 45     | Mon Dec 14   | LLM evaluation with a golden dataset + auth endpoints                                                  | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
 | 46     | Dec 15       | SupportDesk AI: review API, tests, deploy on Render (Project 1 shipped)                                | Projects/SupportDesk_AI                                        |
+| 47     | Dec 16       | DocuAsk: spec, ERD, pgvector and embeddings                                                            | Projects/DocuAsk                                               |
 
 ## Day 1 (Oct 18)
 
@@ -1419,6 +1420,39 @@ curl.exe http://localhost:8080/healthz
 ```
 
 **Live demo:** https://go-backend-journey-1.onrender.com (the demo uses `LLM_PROVIDER=gemini`; the first request after 15 minutes idle takes about a minute to wake up).
+
+## Day 47 - DocuAsk: spec, ERD, pgvector and embeddings
+
+Started Project 2: DocuAsk, a service where you upload documents (PDF, DOCX, TXT) and ask questions that are answered only from those documents, with citations.
+
+### What I built
+
+- Spec (`Projects/DocuAsk/spec.md`, v0.2): requirements, non-goals, configuration and the day-by-day plan.
+- `Projects/DocuAsk/README.md` with the ERD, the endpoint table and the reason for choosing HNSW over IVFFlat.
+- Project scaffold on my Clean Architecture layout, with a minimal `/healthz` and graceful shutdown.
+- Docker Compose with `pgvector/pgvector:pg17`, a migrate service, the API and an uploads volume.
+- Five migrations: `CREATE EXTENSION vector`, then workspaces/users/refresh_tokens, documents, chunks (`vector(768)` with an HNSW index on cosine distance) and conversations/messages.
+- `Embedder` interface in Domain and a `FakeEmbedder`: deterministic, L2-normalized 768-dim vectors that also work on Amharic text.
+- A vector store that saves chunks and returns the nearest neighbours by cosine distance, scoped by workspace and embedding model, with a test against a real pgvector database.
+- CI (`.github/workflows/docuask-ci.yml`): pgvector service container, `go vet`, `go test -race`, `govulncheck` and `docker build`.
+- Added the two test documents (English PDF and Amharic) and confirmed `gemini-embedding-001` returns 768 dimensions, for single texts and for batches.
+
+### What I learned
+
+- An embedding is a list of numbers that captures meaning. Similar texts end up close together, and cosine distance measures how close.
+- The vector size is fixed in the table definition, so the embedding model's output size (768) has to match the migration.
+- `govulncheck` in CI caught a vulnerable dependency (`quic-go`, pulled in through Gin). Upgrading it to v0.59.1 fixed the build.
+
+### How to run
+
+```powershell
+cd Projects/DocuAsk
+copy .env.example .env
+docker compose up -d
+go test ./...
+```
+
+`go test -race` does not work on my Windows machine, so the race detector runs in CI (or in a Docker container).
 
 ## Follow along
 
