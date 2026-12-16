@@ -1,0 +1,72 @@
+name: DocuAsk CI
+
+on:
+  push:
+    paths:
+      - "Projects/DocuAsk/**"
+      - ".github/workflows/docuask-ci.yml"
+  pull_request:
+    paths:
+      - "Projects/DocuAsk/**"
+      - ".github/workflows/docuask-ci.yml"
+
+defaults:
+  run:
+    working-directory: Projects/DocuAsk
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: docuask_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/docuask_test?sslmode=disable
+      JWT_SECRET: ci-only-not-a-real-secret
+      EMBED_PROVIDER: fake
+      EMBED_DIM: "768"
+      LLM_PROVIDER: fake
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: Projects/DocuAsk/go.sum
+
+      - name: Install golang-migrate
+        run: |
+          curl -sSL https://github.com/golang-migrate/migrate/releases/download/v4.18.3/migrate.linux-amd64.tar.gz | tar xz
+          sudo mv migrate /usr/local/bin/migrate
+
+      - name: Run migrations on the test DB
+        run: migrate -path migrations -database "$DATABASE_URL" up
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -t docuask:ci .
