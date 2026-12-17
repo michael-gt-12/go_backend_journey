@@ -11,18 +11,25 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"docuask/Delivery/controllers"
+	"docuask/Delivery/routers"
+	"docuask/Delivery/workers"
 	infrastructure "docuask/Infrastructure"
+	repositories "docuask/Repositories"
+	usecases "docuask/Usecases"
 )
 
 func main() {
-	embedDim := 768
-	if raw := os.Getenv("EMBED_DIM"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			embedDim = parsed
-		}
-	}
+	embedDim := parseIntEnv("EMBED_DIM", 768)
+	embedBatchSize := parseIntEnv("EMBED_BATCH_SIZE", 32)
+	maxUploadMB := parseIntEnv("MAX_UPLOAD_MB", 10)
+	maxUploadBytes := int64(maxUploadMB) * 1024 * 1024
+	workerCount := parseIntEnv("WORKER_COUNT", 2)
+	pollInterval := parseDurationEnv("POLL_INTERVAL", 2*time.Second)
+	accessTTL := parseDurationEnv("ACCESS_TOKEN_TTL", 15*time.Minute)
+	refreshTTL := parseDurationEnv("REFRESH_TOKEN_TTL", 168*time.Hour)
 
 	embedder, err := infrastructure.NewEmbedder(infrastructure.EmbedderConfig{
 		Provider:   os.Getenv("EMBED_PROVIDER"),
@@ -33,16 +40,56 @@ func main() {
 	}
 	log.Printf("DocuAsk embedder initialized (model=%s, dims=%d)", embedder.Model(), embedder.Dimensions())
 
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+
+	tokenSvc, err := infrastructure.NewJWTService(os.Getenv("JWT_SECRET"), accessTTL)
+	if err != nil {
+		log.Fatalf("invalid JWT configuration: %v", err)
+	}
+
+	objectStore, err := infrastructure.NewObjectStore(infrastructure.StorageConfig{
+		Provider:            os.Getenv("STORAGE_PROVIDER"),
+		UploadDir:           os.Getenv("UPLOAD_DIR"),
+		CloudinaryCloudName: os.Getenv("CLOUDINARY_CLOUD_NAME"),
+		CloudinaryAPIKey:    os.Getenv("CLOUDINARY_API_KEY"),
+		CloudinaryAPISecret: os.Getenv("CLOUDINARY_API_SECRET"),
+		Timeout:             30 * time.Second,
+	})
+	if err != nil {
+		log.Fatalf("invalid storage configuration: %v", err)
+	}
+
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelStartup()
+
+	pool, err := pgxpool.New(startupCtx, databaseURL)
+	if err != nil {
+		log.Fatalf("connect database: %v", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(startupCtx); err != nil {
+		log.Fatalf("ping database: %v", err)
+	}
+
+	authRepo := repositories.NewPostgresAuthRepository(pool)
+	docRepo := repositories.NewPostgresDocumentRepository(pool)
+
+	authUC := usecases.NewAuthUsecase(authRepo, infrastructure.NewBcryptHasher(), tokenSvc, refreshTTL, 5*time.Second)
+	docUC := usecases.NewDocumentUsecase(docRepo, objectStore, maxUploadBytes, 5*time.Second, 30*time.Second)
+
+	authCtrl := controllers.NewAuthController(authUC)
+	docCtrl := controllers.NewDocumentController(docUC, maxUploadBytes)
+
+	r := routers.SetupRouter(pool, authCtrl, docCtrl, tokenSvc)
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-
-	r := gin.New()
-	r.Use(gin.Recovery())
-	r.GET("/healthz", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
 
 	srv := &http.Server{
 		Addr:              "0.0.0.0:" + port,
@@ -53,17 +100,56 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	workerPool := workers.NewIngestionWorkerPool(
+		docRepo,
+		docRepo,
+		objectStore,
+		infrastructure.NewDocumentExtractor(),
+		infrastructure.NewRuneChunker(500, 800, 80),
+		embedder,
+		workers.IngestionWorkerConfig{
+			WorkerCount:    workerCount,
+			PollInterval:   pollInterval,
+			EmbedBatchSize: embedBatchSize,
+		},
+	)
+	workerPool.Start(ctx)
+
 	go func() {
-		log.Printf("DocuAsk listening on 0.0.0.0:%s", port)
+		log.Printf("DocuAsk listening on 0.0.0.0:%s (workers=%d)", port, workerCount)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}
 	}()
 
 	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	log.Println("shutting down DocuAsk...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("graceful shutdown error: %v", err)
+		log.Printf("graceful HTTP shutdown error: %v", err)
 	}
+	if err := workerPool.StopAndWait(shutdownCtx); err != nil {
+		log.Printf("ingestion worker shutdown timeout: %v", err)
+	}
+}
+
+func parseDurationEnv(key string, fallback time.Duration) time.Duration {
+	if raw := os.Getenv(key); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func parseIntEnv(key string, fallback int) int {
+	if raw := os.Getenv(key); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
 }
