@@ -112,6 +112,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 45     | Mon Dec 14   | LLM evaluation with a golden dataset + auth endpoints                                                  | [Projects/SupportDesk_AI](Projects/SupportDesk_AI)             |
 | 46     | Dec 15       | SupportDesk AI: review API, tests, deploy on Render (Project 1 shipped)                                | Projects/SupportDesk_AI                                        |
 | 47     | Dec 16       | DocuAsk: spec, ERD, pgvector and embeddings                                                            | Projects/DocuAsk                                               |
+| 48     | Dec 17       | DocuAsk part 2: auth, document upload, text extraction, chunking, ingestion worker                     | Projects/DocuAsk                                               |
 
 ## Day 1 (Oct 18)
 
@@ -1453,6 +1454,50 @@ go test ./...
 ```
 
 `go test -race` does not work on my Windows machine, so the race detector runs in CI (or in a Docker container).
+
+## Day 48 (Dec 17): DocuAsk, upload, extraction and chunking
+
+### What I built
+
+- **Auth and workspaces:** register creates a user and their own workspace in one transaction. Login, refresh (single-use rotation, only the SHA-256 hash is stored) and logout all work. The JWT carries `user_id` and `workspace_id`.
+- **Document upload:** `POST /documents` accepts `.txt`, `.pdf` and `.docx`. The type is checked by extension and by sniffing the first bytes (415 on mismatch). Oversized files return 413 and empty files return 400. A duplicate SHA-256 in the same workspace returns 200 with the existing document.
+- **Object storage:** files go to Cloudinary under a generated public ID, so they survive Render restarts. A local store is kept for tests and CI. The backend is chosen with `STORAGE_PROVIDER=cloudinary|local`.
+- **Text extraction:** per page for PDF (`ledongthuc/pdf`) and DOCX (`lu4p/cat`), and a plain read for TXT. Scanned PDFs and garbled text (more than 10% replacement or non-printable characters) end as `failed` with a clear message.
+- **Rune-safe chunker:** 500-800 runes per chunk with 80-rune overlap. It splits on paragraphs, then sentences (`.`, `!`, `?`, `።`), then spaces. Each chunk keeps its page and position.
+- **Ingestion worker:** claims documents with `FOR UPDATE SKIP LOCKED` (uploaded, processing, ready or failed). A document stuck in `processing` for over 10 minutes goes back to `uploaded`.
+- **Endpoints:** `GET /documents` (paginated), `GET /documents/:id` and `DELETE /documents/:id`. All are workspace-scoped, and another workspace's document returns 404.
+
+### Results
+
+| Document           | Pages | Chunks | Notes                                       |
+| ------------------ | ----- | ------ | ------------------------------------------- |
+| The risk of AI.pdf | 4     | 12     | Pages 1-4 in order, 232-773 runes per chunk |
+| Amharic.pdf        | 8     | 19     | Clean Ethiopic text, no mid-character cuts  |
+
+Chunks never cross page boundaries, so the last chunk on a page can be shorter than 500 runes.
+
+### What I learned
+
+1. Count runes, not bytes, or Amharic text gets cut mid-character.
+2. A worker must recover its own stuck jobs, or one crash leaves a document in `processing` forever.
+3. Cloudinary's unsigned raw URLs return 401. The worker needs the signed `raw/download` endpoint with `type=upload`.
+
+### How to run
+
+```bash
+cd Projects/DocuAsk
+cp .env.example .env        # fill in the secrets; use EMBED_PROVIDER=fake and LLM_PROVIDER=fake for now
+docker compose up --build -d
+curl.exe -F "file=@testdata/docs/The risk of AI.pdf" -H "Authorization: Bearer <token>" http://localhost:8080/documents
+curl.exe -H "Authorization: Bearer <token>" http://localhost:8080/documents
+```
+
+Run the tests (the race detector needs Docker on Windows):
+
+```bash
+go test ./...
+docker run --rm -v "${PWD}:/app" -w /app golang:1.26 go test -race ./...
+```
 
 ## Follow along
 
