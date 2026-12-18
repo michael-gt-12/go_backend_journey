@@ -113,6 +113,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 46     | Dec 15       | SupportDesk AI: review API, tests, deploy on Render (Project 1 shipped)                                | Projects/SupportDesk_AI                                        |
 | 47     | Dec 16       | DocuAsk: spec, ERD, pgvector and embeddings                                                            | Projects/DocuAsk                                               |
 | 48     | Dec 17       | DocuAsk part 2: auth, document upload, text extraction, chunking, ingestion worker                     | Projects/DocuAsk                                               |
+| 49     | Fri Dec 18   | DocuAsk part 3: Gemini embeddings and vector search with pgvector                                      | `Projects/DocuAsk/`                                            |
 
 ## Day 1 (Oct 18)
 
@@ -1498,6 +1499,55 @@ Run the tests (the race detector needs Docker on Windows):
 go test ./...
 docker run --rm -v "${PWD}:/app" -w /app golang:1.26 go test -race ./...
 ```
+
+## Day 49 – DocuAsk part 3: embeddings and vector search
+
+**What I built**
+
+- `GeminiEmbedder` (`gemini-embedding-001`, 768 dimensions) with batching, retries and exponential backoff. It paces requests with `GEMINI_RPM` and waits and retries on HTTP 429.
+- Two Gemini task types: `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for search queries.
+- `EMBED_PROVIDER` switch (`fake` or `gemini`). `FakeEmbedder` is still used for tests and CI.
+- A startup dimension check: the service reads the size of the `chunks.embedding vector(N)` column and refuses to start if it doesn't match the embedder.
+- `GET /search?q=&k=&min_score=` (JWT required). It is scoped by `workspace_id` and `embed_model`, and only searches chunks of `ready` documents.
+- Chunks are stored with pgvector-go and an HNSW index on `embedding vector_cosine_ops`.
+- `testdata/eval.json`: 22 questions (10 English, 6 Amharic, 6 out of scope). I checked every `expected_page` by hand.
+
+**Why HNSW:** it works on an empty table and grows incrementally as documents are uploaded, with no training step and no re-indexing. IVFFlat has to build its clusters from existing data, which doesn't suit a corpus that keeps growing. Details are in the "Vector Index Choice" section above.
+
+**Result** (Gemini embeddings, `GET /search?k=3`, both test PDFs, 16 answerable questions)
+
+| Set                            | Hit@3 | Right page at rank 1 |
+| ------------------------------ | ----- | -------------------- |
+| English (_The risk of AI.pdf_) | 10/10 | 10/10                |
+| Amharic (_Amharic.pdf_)        | 6/6   | 6/6                  |
+| Total                          | 16/16 | 16/16                |
+
+Top scores ranged from 0.645 to 0.833. This is a small corpus (2 documents, 31 chunks), so it is a first check and not a final quality measure. The Day 52 evaluation adds the out-of-scope questions.
+
+**What I learned**
+
+- Document and query embeddings use different task types, and the vector size is fixed in the database column, so it has to be checked at startup.
+- Free-tier rate limits are part of the design: pacing and 429 handling belong in the embedder.
+- Hand-checking the expected pages in the eval set now saves debugging on evaluation day.
+
+**How to run**
+
+1. In `.env`, set `EMBED_PROVIDER=gemini` and `GEMINI_API_KEY=<your key>`.
+2. Start the stack:
+   ```
+   docker compose up --build -d
+   ```
+3. Register, log in, and upload a PDF to `POST /documents`. Wait until its status is `ready`.
+4. Search (use `curl.exe` on PowerShell):
+   ```
+   curl.exe -H "Authorization: Bearer <access_token>" "http://localhost:8080/search?q=what%20are%20hallucinations&k=3"
+   ```
+5. Run the tests:
+   ```
+   go vet ./...
+   go test ./...
+   ```
+   The `-race` tests run in Docker against `pgvector/pgvector:pg17`.
 
 ## Follow along
 
