@@ -23,6 +23,7 @@ type FakeEmbedder struct {
 }
 
 var _ domain.Embedder = (*FakeEmbedder)(nil)
+var _ domain.QueryEmbedder = (*FakeEmbedder)(nil)
 
 // NewFakeEmbedder creates a FakeEmbedder with the given dimensions (default 768).
 func NewFakeEmbedder(dims int) *FakeEmbedder {
@@ -56,6 +57,14 @@ func (f *FakeEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, 
 		out[i] = f.embedOne(text)
 	}
 	return out, nil
+}
+
+// EmbedQuery embeds a single search or ask query deterministically.
+func (f *FakeEmbedder) EmbedQuery(ctx context.Context, query string) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return f.embedOne(query), nil
 }
 
 func (f *FakeEmbedder) embedOne(text string) []float32 {

@@ -29,7 +29,7 @@ func NewEmbedder(cfg EmbedderConfig) (domain.Embedder, error) {
 	case "fake":
 		return NewFakeEmbedder(cfg.Dimensions), nil
 	case "gemini":
-		return nil, fmt.Errorf("gemini embedder is scheduled for Day 49; use EMBED_PROVIDER=fake for now")
+		return NewGeminiEmbedder(cfg.APIKey, cfg.Model, cfg.Dimensions, cfg.RPM, cfg.Timeout)
 	default:
 		return nil, fmt.Errorf("unknown EMBED_PROVIDER %q (must be fake or gemini)", cfg.Provider)
 	}

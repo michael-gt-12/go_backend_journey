@@ -22,6 +22,7 @@ func SetupRouter(
 	db HealthPinger,
 	authCtrl *controllers.AuthController,
 	docCtrl *controllers.DocumentController,
+	searchCtrl *controllers.SearchController,
 	tokens domain.TokenService,
 ) *gin.Engine {
 	r := gin.New()
@@ -53,6 +54,10 @@ func SetupRouter(
 		docs.GET("", docCtrl.List)
 		docs.GET("/:id", docCtrl.Get)
 		docs.DELETE("/:id", docCtrl.Delete)
+	}
+
+	if searchCtrl != nil && tokens != nil {
+		r.GET("/search", middleware.JWTAuth(tokens), searchCtrl.Search)
 	}
 
 	return r

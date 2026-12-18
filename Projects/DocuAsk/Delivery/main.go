@@ -24,6 +24,8 @@ import (
 func main() {
 	embedDim := parseIntEnv("EMBED_DIM", 768)
 	embedBatchSize := parseIntEnv("EMBED_BATCH_SIZE", 32)
+	geminiRPM := parseIntEnv("GEMINI_RPM", 10)
+	llmTimeout := parseDurationEnv("LLM_TIMEOUT", 60*time.Second)
 	maxUploadMB := parseIntEnv("MAX_UPLOAD_MB", 10)
 	maxUploadBytes := int64(maxUploadMB) * 1024 * 1024
 	workerCount := parseIntEnv("WORKER_COUNT", 2)
@@ -34,6 +36,10 @@ func main() {
 	embedder, err := infrastructure.NewEmbedder(infrastructure.EmbedderConfig{
 		Provider:   os.Getenv("EMBED_PROVIDER"),
 		Dimensions: embedDim,
+		APIKey:     os.Getenv("GEMINI_API_KEY"),
+		Model:      os.Getenv("EMBED_MODEL"),
+		RPM:        geminiRPM,
+		Timeout:    llmTimeout,
 	})
 	if err != nil {
 		log.Fatalf("invalid embedder configuration: %v", err)
@@ -75,16 +81,23 @@ func main() {
 		log.Fatalf("ping database: %v", err)
 	}
 
+	vectorStore := repositories.NewVectorStore(pool)
+	if err := vectorStore.CheckEmbeddingDimension(startupCtx, embedder.Dimensions()); err != nil {
+		log.Fatalf("embedding dimension check failed: %v", err)
+	}
+
 	authRepo := repositories.NewPostgresAuthRepository(pool)
 	docRepo := repositories.NewPostgresDocumentRepository(pool)
 
 	authUC := usecases.NewAuthUsecase(authRepo, infrastructure.NewBcryptHasher(), tokenSvc, refreshTTL, 5*time.Second)
 	docUC := usecases.NewDocumentUsecase(docRepo, objectStore, maxUploadBytes, 5*time.Second, 30*time.Second)
+	searchUC := usecases.NewSearchUsecase(vectorStore, embedder, llmTimeout, 5*time.Second)
 
 	authCtrl := controllers.NewAuthController(authUC)
 	docCtrl := controllers.NewDocumentController(docUC, maxUploadBytes)
+	searchCtrl := controllers.NewSearchController(searchUC)
 
-	r := routers.SetupRouter(pool, authCtrl, docCtrl, tokenSvc)
+	r := routers.SetupRouter(pool, authCtrl, docCtrl, searchCtrl, tokenSvc)
 
 	port := os.Getenv("PORT")
 	if port == "" {

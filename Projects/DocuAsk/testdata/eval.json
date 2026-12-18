@@ -1,0 +1,182 @@
+[
+  {
+    "id": "eval_en_01",
+    "language": "en",
+    "question": "Who is the author of the paper 'What Are the Challenges and Risks of Using AI?' and what is his title?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 1,
+    "expected_keywords": ["John W. Moran", "Public Health Foundation"]
+  },
+  {
+    "id": "eval_en_02",
+    "language": "en",
+    "question": "What is the VUCA Analysis Tool used for when adopting AI?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 1,
+    "expected_keywords": ["VUCA", "volatile", "complex"]
+  },
+  {
+    "id": "eval_en_03",
+    "language": "en",
+    "question": "What are inaccurate and misleading responses from AI tools called, and what should users do before using AI output?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 1,
+    "expected_keywords": ["hallucinations", "fact check"]
+  },
+  {
+    "id": "eval_en_04",
+    "language": "en",
+    "question": "According to Figure 1 on page 2, what is the biggest challenge in supporting AI adoption across an organization?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 2,
+    "expected_keywords": ["pragmatists", "conservatives"]
+  },
+  {
+    "id": "eval_en_05",
+    "language": "en",
+    "question": "How should organizations address employees' fears about AI taking over their lives?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 2,
+    "expected_keywords": ["overview", "fears"]
+  },
+  {
+    "id": "eval_en_06",
+    "language": "en",
+    "question": "Why might AI output not fit a specific organization according to page 3?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 3,
+    "expected_keywords": ["organization", "culture"]
+  },
+  {
+    "id": "eval_en_07",
+    "language": "en",
+    "question": "What accountability issue can occur when AI systems make harmful decisions?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 3,
+    "expected_keywords": ["responsible", "developers", "users"]
+  },
+  {
+    "id": "eval_en_08",
+    "language": "en",
+    "question": "What does 'keep humans in the loop' mean for mitigating AI risks?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 3,
+    "expected_keywords": ["human oversight", "critical"]
+  },
+  {
+    "id": "eval_en_09",
+    "language": "en",
+    "question": "Why should organizations monitor legislative and regulatory trends around AI?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 3,
+    "expected_keywords": ["transparency", "liability", "safety"]
+  },
+  {
+    "id": "eval_en_10",
+    "language": "en",
+    "question": "According to the summary on page 4, how should an organization monitor AI implementation?",
+    "answerable": true,
+    "expected_document": "The risk of AI.pdf",
+    "expected_page": 4,
+    "expected_keywords": ["Performance Management System", "Prepare Your Workforce"]
+  },
+  {
+    "id": "eval_am_01",
+    "language": "am",
+    "question": "የዚህ ሰነድ ርዕስ ምንድን ነው እና ስንት ወሳኝ ጥያቄዎችን ይዟል?",
+    "answerable": true,
+    "expected_document": "Amharic.pdf",
+    "expected_page": 1,
+    "expected_keywords": ["ክርስቶስ", "303"]
+  },
+  {
+    "id": "eval_am_02",
+    "language": "am",
+    "question": "በሐዋርያት ሥራ 2:36 ላይ ስለ ኢየሱስ ምን ተብሎ ተጽፏል?",
+    "answerable": true,
+    "expected_document": "Amharic.pdf",
+    "expected_page": 2,
+    "expected_keywords": ["ጌታ", "ክርስቶስ"]
+  },
+  {
+    "id": "eval_am_03",
+    "language": "am",
+    "question": "በዘኁልቁ 23:19 መሠረት እግዚአብሔር ሰው እንዳልሆነ እንዴት ተገልጿል?",
+    "answerable": true,
+    "expected_document": "Amharic.pdf",
+    "expected_page": 3,
+    "expected_keywords": ["ይዋሽ", "ሰው"]
+  },
+  {
+    "id": "eval_am_04",
+    "language": "am",
+    "question": "በማርቆስ 12:29 ላይ ኢየሱስ ከሁሉ የሚበልጠው ትዕዛዝ ምን እንደሆነ መለሰ?",
+    "answerable": true,
+    "expected_document": "Amharic.pdf",
+    "expected_page": 5,
+    "expected_keywords": ["እስራኤል", "አንድ"]
+  },
+  {
+    "id": "eval_am_05",
+    "language": "am",
+    "question": "በማቴዎስ 28:18 ላይ ኢየሱስ ለደቀ መዛሙርቱ ስለ ስልጣኑ ምን አላቸው?",
+    "answerable": true,
+    "expected_document": "Amharic.pdf",
+    "expected_page": 6,
+    "expected_keywords": ["ስልጣን", "ሰማይ", "ምድር"]
+  },
+  {
+    "id": "eval_am_06",
+    "language": "am",
+    "question": "በዕብራዊያን 5:7-8 ላይ ስለ ኢየሱስ ጸሎትና ምልጃ ምን ተገልጿል?",
+    "answerable": true,
+    "expected_document": "Amharic.pdf",
+    "expected_page": 8,
+    "expected_keywords": ["ጸሎት", "ምልጃ", "እግዚአብሔር"]
+  },
+  {
+    "id": "eval_oos_01",
+    "language": "en",
+    "question": "What is the company's annual paid vacation policy and how many sick days are allowed?",
+    "answerable": false
+  },
+  {
+    "id": "eval_oos_02",
+    "language": "en",
+    "question": "How do I configure Kubernetes horizontal pod autoscaling for a Go microservice?",
+    "answerable": false
+  },
+  {
+    "id": "eval_oos_03",
+    "language": "en",
+    "question": "What is the monthly subscription price for the DocuAsk Enterprise plan?",
+    "answerable": false
+  },
+  {
+    "id": "eval_oos_04",
+    "language": "en",
+    "question": "Which country won the 2026 FIFA World Cup final?",
+    "answerable": false
+  },
+  {
+    "id": "eval_oos_05",
+    "language": "en",
+    "question": "What are the PostgreSQL default connection pool settings in pgxpool?",
+    "answerable": false
+  },
+  {
+    "id": "eval_oos_06",
+    "language": "am",
+    "question": "የኢትዮጵያ ባህላዊ ቡና አፈላል ሂደት ምን ያህል ደቂቃ ይፈጃል?",
+    "answerable": false
+  }
+]

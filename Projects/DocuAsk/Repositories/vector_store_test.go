@@ -69,4 +69,19 @@ func TestPgvector_StoreAndRetrieveNearestNeighbour(t *testing.T) {
 	require.Len(t, results, 1)
 	require.Equal(t, texts[0], results[0].Content)
 	require.Greater(t, results[0].Score, 0.0)
+
+	// FR-31: Startup dimension check passes on 768 and fails on mismatch.
+	require.NoError(t, store.CheckEmbeddingDimension(ctx, 768))
+	require.Error(t, store.CheckEmbeddingDimension(ctx, 1536))
+
+	// FR-35: SearchChunks returns ready chunks in same workspace and isolates other workspaces.
+	searchRes, err := store.SearchChunks(ctx, wsID, emb.Model(), qVecs[0], 5, 0.0)
+	require.NoError(t, err)
+	require.NotEmpty(t, searchRes)
+	require.Equal(t, "handbook.txt", searchRes[0].DocumentName)
+	require.Equal(t, texts[0], searchRes[0].Text)
+
+	otherRes, err := store.SearchChunks(ctx, "00000000-0000-0000-0000-000000000000", emb.Model(), qVecs[0], 5, 0.0)
+	require.NoError(t, err)
+	require.Empty(t, otherRes)
 }

@@ -8,3 +8,9 @@ type Embedder interface {
 	Dimensions() int
 	Model() string
 }
+
+// QueryEmbedder optionally differentiates query embeddings from document chunk embeddings (FR-28).
+type QueryEmbedder interface {
+	Embedder
+	EmbedQuery(ctx context.Context, query string) ([]float32, error)
+}
