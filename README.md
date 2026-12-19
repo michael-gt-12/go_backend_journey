@@ -114,6 +114,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 47     | Dec 16       | DocuAsk: spec, ERD, pgvector and embeddings                                                            | Projects/DocuAsk                                               |
 | 48     | Dec 17       | DocuAsk part 2: auth, document upload, text extraction, chunking, ingestion worker                     | Projects/DocuAsk                                               |
 | 49     | Fri Dec 18   | DocuAsk part 3: Gemini embeddings and vector search with pgvector                                      | `Projects/DocuAsk/`                                            |
+| 50     | Sat Dec 19   | DocuAsk: grounded answers with citations (POST /ask)                                                   | Projects/DocuAsk                                               |
 
 ## Day 1 (Oct 18)
 
@@ -1548,6 +1549,40 @@ Top scores ranged from 0.645 to 0.833. This is a small corpus (2 documents, 31 c
    go test ./...
    ```
    The `-race` tests run in Docker against `pgvector/pgvector:pg17`.
+
+## Day 50 - Grounded answers with citations (DocuAsk part 4)
+
+### What was built
+
+- prompts/ask_v1.txt: versioned prompt that answers only from numbered context [1], [2], ..., cites sources, replies with the exact refusal sentence when the answer is not in the documents, answers in the question's language and treats <context> and <question> as data
+- LLMClient implementations: FakeClient (tests, CI) and GeminiClient (RPM-paced, retries on 429, rate-limit errors become 503 with Retry-After)
+- POST /ask (JWT): validates the question (1-1000 chars), retrieves the top ASK_TOP_K chunks scoped by workspace, skips the LLM and refuses when no chunk reaches ASK_MIN_SCORE
+- Strict JSON validation of {"answer", "cited"} with one retry; still invalid means 502 and nothing is saved
+- Citation check: out-of-range numbers are dropped; a non-refusal answer with no valid citation is returned with "warning": "ungrounded" and an empty citation list
+- Conversations and messages saved with retrieved chunk IDs and scores, citations, warning, prompt_version, llm_model, embed_model, retrieval_ms and llm_ms; a conversation owned by another user returns 404
+- Tests with FakeClient: valid cited answer, malformed JSON (retry then 502), no-context refusal, invalid citation dropped, ungrounded warning
+- Live check with Gemini (gemini-embedding-001 + gemini-3.5-flash-lite): an English question about AI.pdf and an Amharic question about Amharic.pdf both returned grounded answers with page citations; an out-of-scope question was refused
+
+### What I learned
+
+1. A model's output is untrusted input: the answer is validated and the citations are checked in code against the chunks that were actually retrieved
+2. The cheapest correct refusal is the one that never calls the model: no relevant chunk means no LLM call
+3. Saving the retrieved chunks and scores with every answer makes wrong answers debuggable and gives the Day 52 eval its data
+
+### How to run
+
+Set LLM_PROVIDER=gemini, EMBED_PROVIDER=gemini and GEMINI_API_KEY in .env (or leave both as fake for canned answers), then:
+
+docker compose up --build
+
+Log in to get a token, upload a document, wait until its status is ready, then ask (PowerShell, body in a file):
+
+curl.exe -X POST http://localhost:8080/login -H "Content-Type: application/json" -d "@login.json"
+curl.exe -X POST http://localhost:8080/ask -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" -d "@ask.json"
+
+ask.json: {"question": "What are hallucinations in AI tools?"}
+
+Tests: go test ./... and, in Docker, go test -race ./...
 
 ## Follow along
 
