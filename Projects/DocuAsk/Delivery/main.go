@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,6 +33,20 @@ func main() {
 	pollInterval := parseDurationEnv("POLL_INTERVAL", 2*time.Second)
 	accessTTL := parseDurationEnv("ACCESS_TOKEN_TTL", 15*time.Minute)
 	refreshTTL := parseDurationEnv("REFRESH_TOKEN_TTL", 168*time.Hour)
+
+	askTopK := parseIntEnv("ASK_TOP_K", 5)
+	askMinScore := parseFloatEnv("ASK_MIN_SCORE", 0.3)
+
+	llmClient, err := infrastructure.NewLLMClient(infrastructure.LLMConfig{
+		Provider: os.Getenv("LLM_PROVIDER"),
+		APIKey:   os.Getenv("GEMINI_API_KEY"),
+		Model:    os.Getenv("GEMINI_MODEL"),
+		RPM:      geminiRPM,
+		Timeout:  llmTimeout,
+	})
+	if err != nil {
+		log.Fatalf("invalid LLM configuration: %v", err)
+	}
 
 	embedder, err := infrastructure.NewEmbedder(infrastructure.EmbedderConfig{
 		Provider:   os.Getenv("EMBED_PROVIDER"),
@@ -88,16 +103,34 @@ func main() {
 
 	authRepo := repositories.NewPostgresAuthRepository(pool)
 	docRepo := repositories.NewPostgresDocumentRepository(pool)
+	convRepo := repositories.NewPostgresConversationRepository(pool)
+
+	askPrompt := ""
+	if rawPrompt, err := os.ReadFile("prompts/ask_v1.txt"); err == nil {
+		askPrompt = strings.TrimSpace(string(rawPrompt))
+	} else {
+		log.Printf("warning: could not read prompts/ask_v1.txt (%v); using built-in default prompt", err)
+	}
 
 	authUC := usecases.NewAuthUsecase(authRepo, infrastructure.NewBcryptHasher(), tokenSvc, refreshTTL, 5*time.Second)
 	docUC := usecases.NewDocumentUsecase(docRepo, objectStore, maxUploadBytes, 5*time.Second, 30*time.Second)
 	searchUC := usecases.NewSearchUsecase(vectorStore, embedder, llmTimeout, 5*time.Second)
+	askUC := usecases.NewAskUsecase(vectorStore, convRepo, embedder, llmClient, usecases.AskConfig{
+		TopK:          askTopK,
+		MinScore:      askMinScore,
+		PromptVersion: "v1",
+		SystemPrompt:  askPrompt,
+		EmbedTimeout:  llmTimeout,
+		LLMTimeout:    llmTimeout,
+		DBTimeout:     5 * time.Second,
+	})
 
 	authCtrl := controllers.NewAuthController(authUC)
 	docCtrl := controllers.NewDocumentController(docUC, maxUploadBytes)
 	searchCtrl := controllers.NewSearchController(searchUC)
+	askCtrl := controllers.NewAskController(askUC)
 
-	r := routers.SetupRouter(pool, authCtrl, docCtrl, searchCtrl, tokenSvc)
+	r := routers.SetupRouter(pool, authCtrl, docCtrl, searchCtrl, askCtrl, tokenSvc)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -161,6 +194,15 @@ func parseDurationEnv(key string, fallback time.Duration) time.Duration {
 func parseIntEnv(key string, fallback int) int {
 	if raw := os.Getenv(key); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func parseFloatEnv(key string, fallback float64) float64 {
+	if raw := os.Getenv(key); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil {
 			return parsed
 		}
 	}

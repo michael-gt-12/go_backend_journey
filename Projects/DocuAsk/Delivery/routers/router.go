@@ -23,6 +23,7 @@ func SetupRouter(
 	authCtrl *controllers.AuthController,
 	docCtrl *controllers.DocumentController,
 	searchCtrl *controllers.SearchController,
+	askCtrl *controllers.AskController,
 	tokens domain.TokenService,
 ) *gin.Engine {
 	r := gin.New()
@@ -58,6 +59,10 @@ func SetupRouter(
 
 	if searchCtrl != nil && tokens != nil {
 		r.GET("/search", middleware.JWTAuth(tokens), searchCtrl.Search)
+	}
+
+	if askCtrl != nil && tokens != nil {
+		r.POST("/ask", middleware.JWTAuth(tokens), askCtrl.Ask)
 	}
 
 	return r
