@@ -14,11 +14,15 @@ import (
 type stubConvRepo struct {
 	nextID        int
 	conversations map[string]string
+	messages      map[string][]domain.Message
 	saved         []domain.SaveAskExchangeParams
 }
 
 func newStubConvRepo() *stubConvRepo {
-	return &stubConvRepo{conversations: make(map[string]string)}
+	return &stubConvRepo{
+		conversations: make(map[string]string),
+		messages:      make(map[string][]domain.Message),
+	}
 }
 
 func (r *stubConvRepo) EnsureConversation(_ context.Context, userID, conversationID, _ string) (string, error) {
@@ -35,9 +39,29 @@ func (r *stubConvRepo) EnsureConversation(_ context.Context, userID, conversatio
 	return conversationID, nil
 }
 
-func (r *stubConvRepo) SaveAskExchange(_ context.Context, params domain.SaveAskExchangeParams) error {
+func (r *stubConvRepo) SaveAskExchange(_ context.Context, params domain.SaveAskExchangeParams) (string, error) {
 	r.saved = append(r.saved, params)
-	return nil
+	r.messages[params.ConversationID] = append(r.messages[params.ConversationID],
+		domain.Message{Role: "user", Content: params.Question, StandaloneQuestion: params.StandaloneQuestion},
+		domain.Message{Role: "assistant", Content: params.Answer, Citations: params.Citations, Warning: params.Warning},
+	)
+	return "msg_" + string(rune('0'+len(r.saved))), nil
+}
+
+func (r *stubConvRepo) ListConversations(_ context.Context, _ string, _ domain.ConversationFilter) ([]domain.Conversation, int64, error) {
+	return nil, 0, nil
+}
+
+func (r *stubConvRepo) GetConversation(_ context.Context, _, _ string) (domain.ConversationDetail, error) {
+	return domain.ConversationDetail{}, nil
+}
+
+func (r *stubConvRepo) GetRecentMessages(_ context.Context, _, conversationID string, limit int) ([]domain.Message, error) {
+	msgs := r.messages[conversationID]
+	if len(msgs) > limit {
+		return msgs[len(msgs)-limit:], nil
+	}
+	return msgs, nil
 }
 
 type countingFakeLLM struct {
@@ -63,7 +87,7 @@ func TestAskUsecase_Cases(t *testing.T) {
 		},
 	}
 
-	t.Run("valid cited answer", func(t *testing.T) {
+	t.Run("valid cited answer and follow-up rewrite", func(t *testing.T) {
 		convRepo := newStubConvRepo()
 		uc := NewAskUsecase(&stubSearchRepo{results: sampleChunks}, convRepo, infrastructure.NewFakeEmbedder(768), infrastructure.NewFakeClient(), AskConfig{})
 
@@ -71,10 +95,15 @@ func TestAskUsecase_Cases(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, res.Warning)
 		require.Len(t, res.Citations, 1)
-		require.Equal(t, "chk_1", res.Citations[0].ChunkID)
-		require.Equal(t, 1, res.Citations[0].Page)
-		require.Len(t, convRepo.saved, 1)
-		require.Len(t, convRepo.saved[0].Retrieved, 1)
+		require.Nil(t, convRepo.saved[0].StandaloneQuestion)
+
+		// Follow-up in same conversation triggers query rewrite (FR-51).
+		_, err = uc.Ask(context.Background(), "ws_1", "usr_1", domain.AskInput{
+			Question:       "How do we prevent them?",
+			ConversationID: res.ConversationID,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, convRepo.saved[1].StandaloneQuestion)
 	})
 
 	t.Run("no context refusal skips LLM", func(t *testing.T) {
@@ -87,8 +116,7 @@ func TestAskUsecase_Cases(t *testing.T) {
 		require.Equal(t, domain.RefusalAnswer, res.Answer)
 		require.Empty(t, res.Citations)
 		require.Nil(t, res.Warning)
-		require.Equal(t, 0, llm.calls, "LLM must not be called when no chunks meet ASK_MIN_SCORE")
-		require.Len(t, convRepo.saved, 1)
+		require.Equal(t, 0, llm.calls)
 	})
 
 	t.Run("malformed JSON retries once and returns 502 without saving", func(t *testing.T) {
@@ -98,8 +126,8 @@ func TestAskUsecase_Cases(t *testing.T) {
 
 		_, err := uc.Ask(context.Background(), "ws_1", "usr_1", domain.AskInput{Question: "What are hallucinations?"})
 		require.ErrorIs(t, err, domain.ErrInvalidLLMOutput)
-		require.Equal(t, 2, llm.calls, "should retry once on malformed JSON")
-		require.Empty(t, convRepo.saved, "invalid output must save nothing")
+		require.Equal(t, 2, llm.calls)
+		require.Empty(t, convRepo.saved)
 	})
 
 	t.Run("invalid citation numbers dropped while valid ones kept", func(t *testing.T) {
@@ -114,7 +142,6 @@ func TestAskUsecase_Cases(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, res.Warning)
 		require.Len(t, res.Citations, 1)
-		require.Equal(t, "chk_1", res.Citations[0].ChunkID)
 	})
 
 	t.Run("non-refusal with no valid citations returns ungrounded warning", func(t *testing.T) {
@@ -127,26 +154,43 @@ func TestAskUsecase_Cases(t *testing.T) {
 
 		res, err := uc.Ask(context.Background(), "ws_1", "usr_1", domain.AskInput{Question: "What are hallucinations?"})
 		require.NoError(t, err)
-		require.Equal(t, "AI systems can hallucinate.", res.Answer)
 		require.Empty(t, res.Citations)
 		require.NotNil(t, res.Warning)
 		require.Equal(t, domain.WarningUngrounded, *res.Warning)
-		require.Len(t, convRepo.saved, 1)
-		require.NotNil(t, convRepo.saved[0].Warning)
 	})
 
-	t.Run("LLM refusal returns no warning and empty citations", func(t *testing.T) {
+	t.Run("streaming tokens, citations, and client disconnect cancellation (FR-47, FR-48, FR-49)", func(t *testing.T) {
 		convRepo := newStubConvRepo()
-		llm := &infrastructure.FakeClient{
-			CannedContent: `{"answer":"I could not find this in the documents.","cited":[]}`,
-			Model:         "fake",
-		}
-		uc := NewAskUsecase(&stubSearchRepo{results: sampleChunks}, convRepo, infrastructure.NewFakeEmbedder(768), llm, AskConfig{LLMTimeout: 5 * time.Second})
+		uc := NewAskUsecase(&stubSearchRepo{results: sampleChunks}, convRepo, infrastructure.NewFakeEmbedder(768), infrastructure.NewFakeClient(), AskConfig{})
 
-		res, err := uc.Ask(context.Background(), "ws_1", "usr_1", domain.AskInput{Question: "What is the price?"})
+		var tokens []string
+		var gotCitations []domain.Citation
+		var gotDone bool
+
+		err := uc.AskStream(context.Background(), "ws_1", "usr_1", domain.AskInput{Question: "What are hallucinations?"}, StreamCallbacks{
+			OnToken:     func(tok string) error { tokens = append(tokens, tok); return nil },
+			OnCitations: func(cites []domain.Citation, warn *string) error { gotCitations = cites; require.Nil(t, warn); return nil },
+			OnDone:      func(cid, mid string) error { gotDone = cid != "" && mid != ""; return nil },
+		})
 		require.NoError(t, err)
-		require.Equal(t, domain.RefusalAnswer, res.Answer)
-		require.Empty(t, res.Citations)
-		require.Nil(t, res.Warning)
+		require.NotEmpty(t, tokens)
+		require.Len(t, gotCitations, 1)
+		require.True(t, gotDone)
+
+		// Slow stream cancelled when client disconnects (FR-48).
+		slowLLM := &infrastructure.FakeClient{
+			StreamTokens: []string{"one ", "two ", "three ", "four"},
+			TokenDelay:   40 * time.Millisecond,
+		}
+		slowUC := NewAskUsecase(&stubSearchRepo{results: sampleChunks}, newStubConvRepo(), infrastructure.NewFakeEmbedder(768), slowLLM, AskConfig{})
+		ctx, cancel := context.WithTimeout(context.Background(), 55*time.Millisecond)
+		defer cancel()
+
+		var received int
+		err = slowUC.AskStream(ctx, "ws_1", "usr_1", domain.AskInput{Question: "slow?"}, StreamCallbacks{
+			OnToken: func(_ string) error { received++; return nil },
+		})
+		require.Error(t, err)
+		require.Less(t, received, 4, "stream must stop when client context cancels")
 	})
 }

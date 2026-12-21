@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 )
 
 const (
@@ -54,10 +55,47 @@ func (o AskModelOutput) Validate() error {
 	return nil
 }
 
+// RewriteModelOutput is the JSON structure expected from the query-rewrite LLM call (FR-51).
+type RewriteModelOutput struct {
+	StandaloneQuestion string `json:"standalone_question"`
+}
+
 // RetrievedChunkRecord records a retrieved chunk ID and score for message persistence (FR-44).
 type RetrievedChunkRecord struct {
 	ChunkID string  `json:"chunk_id"`
 	Score   float64 `json:"score"`
+}
+
+// Conversation represents a user's Q&A thread (FR-50).
+type Conversation struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Message represents a single user or assistant turn in a conversation (FR-44, FR-50).
+type Message struct {
+	ID                 string     `json:"id"`
+	ConversationID     string     `json:"conversation_id"`
+	Role               string     `json:"role"`
+	Content            string     `json:"content"`
+	StandaloneQuestion *string    `json:"standalone_question,omitempty"`
+	Citations          []Citation `json:"citations,omitempty"`
+	Warning            *string    `json:"warning,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+}
+
+// ConversationDetail pairs a Conversation with its ordered messages (FR-50).
+type ConversationDetail struct {
+	Conversation
+	Messages []Message `json:"messages"`
+}
+
+// ConversationFilter specifies pagination for GET /conversations (FR-50).
+type ConversationFilter struct {
+	Page  int
+	Limit int
 }
 
 // SaveAskExchangeParams holds all fields persisted for a user/assistant message pair (FR-44).
@@ -79,5 +117,8 @@ type SaveAskExchangeParams struct {
 // ConversationRepository persists conversations and RAG message exchanges.
 type ConversationRepository interface {
 	EnsureConversation(ctx context.Context, userID, conversationID, title string) (string, error)
-	SaveAskExchange(ctx context.Context, params SaveAskExchangeParams) error
+	SaveAskExchange(ctx context.Context, params SaveAskExchangeParams) (assistantMessageID string, err error)
+	ListConversations(ctx context.Context, userID string, filter ConversationFilter) ([]Conversation, int64, error)
+	GetConversation(ctx context.Context, userID, conversationID string) (ConversationDetail, error)
+	GetRecentMessages(ctx context.Context, userID, conversationID string, limit int) ([]Message, error)
 }

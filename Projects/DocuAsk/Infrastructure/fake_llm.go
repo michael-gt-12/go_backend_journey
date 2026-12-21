@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	domain "docuask/Domain"
 )
@@ -14,6 +15,7 @@ type FakeClient struct {
 	Err           error
 	Model         string
 	StreamTokens  []string
+	TokenDelay    time.Duration
 }
 
 var _ domain.LLMClient = (*FakeClient)(nil)
@@ -23,7 +25,7 @@ func NewFakeClient() *FakeClient {
 	return &FakeClient{Model: "fake-ask-v1"}
 }
 
-func (f *FakeClient) Complete(ctx context.Context, _ domain.Request) (domain.Response, error) {
+func (f *FakeClient) Complete(ctx context.Context, req domain.Request) (domain.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Response{}, err
 	}
@@ -38,6 +40,13 @@ func (f *FakeClient) Complete(ctx context.Context, _ domain.Request) (domain.Res
 		return domain.Response{Content: f.CannedContent, Model: model}, nil
 	}
 
+	if strings.Contains(req.System, "standalone_question") {
+		raw, _ := json.Marshal(domain.RewriteModelOutput{
+			StandaloneQuestion: "Rewritten standalone question based on conversation history",
+		})
+		return domain.Response{Content: string(raw), Model: model}, nil
+	}
+
 	out := domain.AskModelOutput{
 		Answer: "Based on the retrieved document excerpt, this is a deterministic grounded answer [1].",
 		Cited:  []int{1},
@@ -49,28 +58,39 @@ func (f *FakeClient) Complete(ctx context.Context, _ domain.Request) (domain.Res
 	}, nil
 }
 
-func (f *FakeClient) Stream(ctx context.Context, req domain.Request, onToken func(token string) error) error {
+func (f *FakeClient) Stream(ctx context.Context, _ domain.Request, onToken func(token string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if f.Err != nil {
 		return f.Err
 	}
+
 	tokens := f.StreamTokens
 	if len(tokens) == 0 {
-		resp, err := f.Complete(ctx, req)
-		if err != nil {
-			return err
-		}
-		tokens = strings.SplitAfter(resp.Content, " ")
-		if len(tokens) == 0 {
-			tokens = []string{resp.Content}
+		if f.CannedContent != "" {
+			tokens = strings.SplitAfter(f.CannedContent, " ")
+			if len(tokens) == 0 {
+				tokens = []string{f.CannedContent}
+			}
+		} else {
+			tokens = []string{"Based on ", "the retrieved document, ", "this is a grounded ", "answer [1]."}
 		}
 	}
+
 	for _, tok := range tokens {
-		if err := ctx.Err(); err != nil {
+		if f.TokenDelay > 0 {
+			timer := time.NewTimer(f.TokenDelay)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			}
+		} else if err := ctx.Err(); err != nil {
 			return err
 		}
+
 		if err := onToken(tok); err != nil {
 			return err
 		}

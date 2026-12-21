@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,8 +36,17 @@ func (r *stubAskConvRepo) EnsureConversation(_ context.Context, _, conversationI
 	return "conv_1", nil
 }
 
-func (r *stubAskConvRepo) SaveAskExchange(_ context.Context, _ domain.SaveAskExchangeParams) error {
-	return nil
+func (r *stubAskConvRepo) SaveAskExchange(_ context.Context, _ domain.SaveAskExchangeParams) (string, error) {
+	return "msg_1", nil
+}
+func (r *stubAskConvRepo) ListConversations(_ context.Context, _ string, _ domain.ConversationFilter) ([]domain.Conversation, int64, error) {
+	return nil, 0, nil
+}
+func (r *stubAskConvRepo) GetConversation(_ context.Context, _, _ string) (domain.ConversationDetail, error) {
+	return domain.ConversationDetail{}, nil
+}
+func (r *stubAskConvRepo) GetRecentMessages(_ context.Context, _, _ string, _ int) ([]domain.Message, error) {
+	return nil, nil
 }
 
 func TestAskController_Endpoints(t *testing.T) {
@@ -55,6 +65,7 @@ func TestAskController_Endpoints(t *testing.T) {
 		ctrl := NewAskController(uc)
 		r := gin.New()
 		r.POST("/ask", middleware.JWTAuth(tokens), ctrl.Ask)
+		r.POST("/ask/stream", middleware.JWTAuth(tokens), ctrl.AskStream)
 		return r
 	}
 
@@ -105,4 +116,16 @@ func TestAskController_Endpoints(t *testing.T) {
 	rRL.ServeHTTP(w503, req503)
 	require.Equal(t, http.StatusServiceUnavailable, w503.Code)
 	require.Equal(t, "12", w503.Header().Get("Retry-After"))
+
+	// 7. Streaming SSE -> 200 text/event-stream with token, citations, done.
+	wStream := httptest.NewRecorder()
+	reqStream := httptest.NewRequest(http.MethodPost, "/ask/stream", bytes.NewBufferString(`{"question":"What are AI risks?"}`))
+	reqStream.Header.Set("Authorization", "Bearer "+tok)
+	r.ServeHTTP(wStream, reqStream)
+	require.Equal(t, http.StatusOK, wStream.Code)
+	require.Contains(t, wStream.Header().Get("Content-Type"), "text/event-stream")
+	body := wStream.Body.String()
+	require.True(t, strings.Contains(body, "event: token"))
+	require.True(t, strings.Contains(body, "event: citations"))
+	require.True(t, strings.Contains(body, "event: done"))
 }

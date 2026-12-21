@@ -16,6 +16,7 @@ WORKDIR /app
 COPY --from=build /out/docuask /usr/local/bin/docuask
 COPY --from=build /src/migrations ./migrations
 COPY --from=build /src/prompts ./prompts
+COPY --from=build /src/web ./web
 
 RUN mkdir -p /app/uploads && chown -R app:app /app/uploads
 

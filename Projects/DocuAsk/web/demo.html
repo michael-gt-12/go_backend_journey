@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DocuAsk — SSE Streaming Demo</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    input, textarea, button { width: 100%; margin: 0.4rem 0; padding: 0.5rem; box-sizing: border-box; }
+    pre { background: #f4f4f6; padding: 1rem; white-space: pre-wrap; border-radius: 6px; min-height: 80px; }
+  </style>
+</head>
+<body>
+  <h2>DocuAsk — Streaming Demo</h2>
+  <input id="token" placeholder="Bearer JWT access_token" />
+  <input id="conv" placeholder="conversation_id (optional for follow-up)" />
+  <textarea id="question" rows="3" placeholder="Ask a question about your uploaded documents..."></textarea>
+  <button onclick="askStream()">Stream Answer</button>
+  <h3>Answer</h3>
+  <pre id="answer"></pre>
+  <h3>Citations</h3>
+  <pre id="citations"></pre>
+
+  <script>
+    async function askStream() {
+      const answerEl = document.getElementById("answer");
+      const citesEl = document.getElementById("citations");
+      answerEl.textContent = "";
+      citesEl.textContent = "";
+
+      const token = document.getElementById("token").value.trim();
+      const convId = document.getElementById("conv").value.trim();
+      const question = document.getElementById("question").value.trim();
+
+      const res = await fetch("/ask/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + token
+        },
+        body: JSON.stringify({ question, conversation_id: convId || undefined })
+      });
+
+      if (!res.ok) {
+        answerEl.textContent = "Error " + res.status + ": " + await res.text();
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const events = buf.split("\n\n");
+        buf = events.pop();
+
+        for (const ev of events) {
+          const lines = ev.split("\n");
+          let eventName = "", dataStr = "";
+          for (const line of lines) {
+            if (line.startsWith("event:")) eventName = line.slice(6).trim();
+            if (line.startsWith("data:")) dataStr = line.slice(5).trim();
+          }
+          if (!dataStr) continue;
+          const data = JSON.parse(dataStr);
+          if (eventName === "token") answerEl.textContent += data.text;
+          if (eventName === "citations") citesEl.textContent = JSON.stringify(data, null, 2);
+          if (eventName === "done") document.getElementById("conv").value = data.conversation_id;
+          if (eventName === "error") answerEl.textContent += "\n[error] " + data.error;
+        }
+      }
+    }
+  </script>
+</body>
+</html>

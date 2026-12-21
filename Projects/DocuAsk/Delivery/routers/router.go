@@ -24,6 +24,7 @@ func SetupRouter(
 	docCtrl *controllers.DocumentController,
 	searchCtrl *controllers.SearchController,
 	askCtrl *controllers.AskController,
+	convCtrl *controllers.ConversationController,
 	tokens domain.TokenService,
 ) *gin.Engine {
 	r := gin.New()
@@ -39,6 +40,10 @@ func SetupRouter(
 			}
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	r.GET("/demo", func(c *gin.Context) {
+		c.File("web/demo.html")
 	})
 
 	if authCtrl != nil {
@@ -63,6 +68,14 @@ func SetupRouter(
 
 	if askCtrl != nil && tokens != nil {
 		r.POST("/ask", middleware.JWTAuth(tokens), askCtrl.Ask)
+		r.POST("/ask/stream", middleware.JWTAuth(tokens), askCtrl.AskStream)
+	}
+
+	if convCtrl != nil && tokens != nil {
+		convs := r.Group("/conversations")
+		convs.Use(middleware.JWTAuth(tokens))
+		convs.GET("", convCtrl.List)
+		convs.GET("/:id", convCtrl.Get)
 	}
 
 	return r

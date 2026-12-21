@@ -36,6 +36,7 @@ func main() {
 
 	askTopK := parseIntEnv("ASK_TOP_K", 5)
 	askMinScore := parseFloatEnv("ASK_MIN_SCORE", 0.3)
+	historyMessages := parseIntEnv("HISTORY_MESSAGES", 6)
 
 	llmClient, err := infrastructure.NewLLMClient(infrastructure.LLMConfig{
 		Provider: os.Getenv("LLM_PROVIDER"),
@@ -105,32 +106,35 @@ func main() {
 	docRepo := repositories.NewPostgresDocumentRepository(pool)
 	convRepo := repositories.NewPostgresConversationRepository(pool)
 
-	askPrompt := ""
-	if rawPrompt, err := os.ReadFile("prompts/ask_v1.txt"); err == nil {
-		askPrompt = strings.TrimSpace(string(rawPrompt))
-	} else {
-		log.Printf("warning: could not read prompts/ask_v1.txt (%v); using built-in default prompt", err)
-	}
+	askPrompt := readPromptFile("prompts/ask_v1.txt")
+	askStreamPrompt := readPromptFile("prompts/ask_stream_v1.txt")
+	rewritePrompt := readPromptFile("prompts/rewrite_v1.txt")
 
 	authUC := usecases.NewAuthUsecase(authRepo, infrastructure.NewBcryptHasher(), tokenSvc, refreshTTL, 5*time.Second)
 	docUC := usecases.NewDocumentUsecase(docRepo, objectStore, maxUploadBytes, 5*time.Second, 30*time.Second)
 	searchUC := usecases.NewSearchUsecase(vectorStore, embedder, llmTimeout, 5*time.Second)
 	askUC := usecases.NewAskUsecase(vectorStore, convRepo, embedder, llmClient, usecases.AskConfig{
-		TopK:          askTopK,
-		MinScore:      askMinScore,
-		PromptVersion: "v1",
-		SystemPrompt:  askPrompt,
-		EmbedTimeout:  llmTimeout,
-		LLMTimeout:    llmTimeout,
-		DBTimeout:     5 * time.Second,
+		TopK:            askTopK,
+		MinScore:        askMinScore,
+		HistoryMessages: historyMessages,
+		PromptVersion:   "v1",
+		SystemPrompt:    askPrompt,
+		StreamPrompt:    askStreamPrompt,
+		RewritePrompt:   rewritePrompt,
+		LLMModelName:    os.Getenv("GEMINI_MODEL"),
+		EmbedTimeout:    llmTimeout,
+		LLMTimeout:      llmTimeout,
+		DBTimeout:       5 * time.Second,
 	})
+	convUC := usecases.NewConversationUsecase(convRepo, 5*time.Second)
 
 	authCtrl := controllers.NewAuthController(authUC)
 	docCtrl := controllers.NewDocumentController(docUC, maxUploadBytes)
 	searchCtrl := controllers.NewSearchController(searchUC)
 	askCtrl := controllers.NewAskController(askUC)
+	convCtrl := controllers.NewConversationController(convUC)
 
-	r := routers.SetupRouter(pool, authCtrl, docCtrl, searchCtrl, askCtrl, tokenSvc)
+	r := routers.SetupRouter(pool, authCtrl, docCtrl, searchCtrl, askCtrl, convCtrl, tokenSvc)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -207,4 +211,13 @@ func parseFloatEnv(key string, fallback float64) float64 {
 		}
 	}
 	return fallback
+}
+
+func readPromptFile(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		log.Printf("warning: could not read %s (%v); using built-in default prompt", path, err)
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
 }

@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -192,12 +193,112 @@ func (g *GeminiClient) Complete(ctx context.Context, req domain.Request) (domain
 	}
 }
 
+// Stream calls Gemini streamGenerateContent?alt=sse and forwards text tokens incrementally (FR-47, FR-48).
 func (g *GeminiClient) Stream(ctx context.Context, req domain.Request, onToken func(token string) error) error {
-	resp, err := g.Complete(ctx, req)
-	if err != nil {
-		return err
+	payload := geminiLLMRequest{
+		Contents: []geminiLLMContent{
+			{Role: "user", Parts: []geminiLLMPart{{Text: req.Prompt}}},
+		},
+		GenerationConfig: geminiLLMGenerationConfig{
+			Temperature: req.Temperature,
+		},
 	}
-	return onToken(resp.Content)
+	if strings.TrimSpace(req.System) != "" {
+		payload.SystemInstruction = &geminiLLMContent{
+			Parts: []geminiLLMPart{{Text: req.System}},
+		}
+	}
+
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal gemini stream request: %w", err)
+	}
+
+	endpoint := fmt.Sprintf("%s/v1beta/models/%s:streamGenerateContent?alt=sse", g.baseURL, g.model)
+
+	for rateAttempt := 0; ; rateAttempt++ {
+		if err := g.waitTurn(ctx); err != nil {
+			return err
+		}
+
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return fmt.Errorf("build gemini stream request: %w", err)
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("x-goog-api-key", g.apiKey)
+
+		resp, err := g.httpClient.Do(httpReq)
+		if err != nil {
+			return fmt.Errorf("call gemini stream: %w", err)
+		}
+
+		if resp.StatusCode == http.StatusTooManyRequests {
+			retryAfter := parseEmbedRetryAfter(resp.Header.Get("Retry-After"))
+			resp.Body.Close()
+			pause := retryAfter
+			if pause <= 0 {
+				pause = g.rateLimitPause
+			}
+			if rateAttempt >= g.maxRateRetries || !sleepEmbedCtx(ctx, pause) {
+				if retryAfter <= 0 {
+					retryAfter = g.rateLimitPause
+				}
+				return &domain.RateLimitError{
+					RetryAfter: retryAfter,
+					Message:    "gemini HTTP 429 quota exceeded",
+				}
+			}
+			continue
+		}
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			errBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			return fmt.Errorf("gemini stream returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(errBytes)))
+		}
+
+		defer resp.Body.Close()
+		scanner := bufio.NewScanner(resp.Body)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+
+		for scanner.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			if data == "" || data == "[DONE]" {
+				continue
+			}
+
+			var chunk geminiLLMResponse
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+				continue
+			}
+			if len(chunk.Candidates) == 0 {
+				continue
+			}
+			for _, part := range chunk.Candidates[0].Content.Parts {
+				if part.Text == "" {
+					continue
+				}
+				if err := onToken(part.Text); err != nil {
+					return err
+				}
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("read gemini stream: %w", err)
+		}
+		return nil
+	}
 }
 
 func (g *GeminiClient) waitTurn(ctx context.Context) error {

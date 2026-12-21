@@ -49,7 +49,7 @@ func TestPostgresConversationRepository_IsolationAndSaveExchange(t *testing.T) {
 	_, err = convRepo.EnsureConversation(ctx, userB.ID, convID, "ignored")
 	require.ErrorIs(t, err, domain.ErrConversationNotFound)
 
-	err = convRepo.SaveAskExchange(ctx, domain.SaveAskExchangeParams{
+	msgID, err := convRepo.SaveAskExchange(ctx, domain.SaveAskExchangeParams{
 		ConversationID: convID,
 		Question:       "What is AI risk?",
 		Answer:         "Hallucinations are one risk [1].",
@@ -62,9 +62,22 @@ func TestPostgresConversationRepository_IsolationAndSaveExchange(t *testing.T) {
 		LLMMS:          45,
 	})
 	require.NoError(t, err)
+	require.NotEmpty(t, msgID)
 
-	var msgCount int
-	err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM messages WHERE conversation_id = $1`, convID).Scan(&msgCount)
+	convs, total, err := convRepo.ListConversations(ctx, userA.ID, domain.ConversationFilter{Page: 1, Limit: 10})
 	require.NoError(t, err)
-	require.Equal(t, 2, msgCount)
+	require.Equal(t, int64(1), total)
+	require.Len(t, convs, 1)
+
+	detail, err := convRepo.GetConversation(ctx, userA.ID, convID)
+	require.NoError(t, err)
+	require.Len(t, detail.Messages, 2)
+
+	// User B cannot read User A's conversation.
+	_, err = convRepo.GetConversation(ctx, userB.ID, convID)
+	require.ErrorIs(t, err, domain.ErrConversationNotFound)
+
+	recent, err := convRepo.GetRecentMessages(ctx, userA.ID, convID, 6)
+	require.NoError(t, err)
+	require.Len(t, recent, 2)
 }

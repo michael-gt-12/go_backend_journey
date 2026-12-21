@@ -1,7 +1,9 @@
 package controllers
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -11,7 +13,7 @@ import (
 	usecases "docuask/Usecases"
 )
 
-// AskController handles POST /ask RAG question answering (FR-38 to FR-46).
+// AskController handles POST /ask and POST /ask/stream (FR-38 to FR-49).
 type AskController struct {
 	usecase usecases.AskUsecase
 }
@@ -41,6 +43,69 @@ func (ctrl *AskController) Ask(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, resp)
+}
+
+// AskStream handles POST /ask/stream using Server-Sent Events (FR-47 to FR-49).
+func (ctrl *AskController) AskStream(c *gin.Context) {
+	claims, ok := extractClaims(c)
+	if !ok {
+		return
+	}
+
+	var input domain.AskInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON payload"})
+		return
+	}
+
+	started := false
+	err := ctrl.usecase.AskStream(c.Request.Context(), claims.WorkspaceID, claims.UserID, input, usecases.StreamCallbacks{
+		OnStart: func() {
+			started = true
+			c.Header("Content-Type", "text/event-stream")
+			c.Header("Cache-Control", "no-cache")
+			c.Header("Connection", "keep-alive")
+			c.Header("X-Accel-Buffering", "no")
+			c.Status(http.StatusOK)
+			c.Writer.Flush()
+		},
+		OnToken: func(token string) error {
+			return writeSSEEvent(c, "token", gin.H{"text": token})
+		},
+		OnCitations: func(citations []domain.Citation, warning *string) error {
+			return writeSSEEvent(c, "citations", gin.H{
+				"citations": citations,
+				"warning":   warning,
+			})
+		},
+		OnDone: func(conversationID, messageID string) error {
+			return writeSSEEvent(c, "done", gin.H{
+				"conversation_id": conversationID,
+				"message_id":      messageID,
+			})
+		},
+	})
+	if err != nil {
+		if !started {
+			writeAskError(c, err)
+			return
+		}
+		if c.Request.Context().Err() == nil {
+			_ = writeSSEEvent(c, "error", gin.H{"error": err.Error()})
+		}
+	}
+}
+
+func writeSSEEvent(c *gin.Context, event string, payload any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", event, raw); err != nil {
+		return err
+	}
+	c.Writer.Flush()
+	return nil
 }
 
 func writeAskError(c *gin.Context, err error) {
