@@ -115,6 +115,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 48     | Dec 17       | DocuAsk part 2: auth, document upload, text extraction, chunking, ingestion worker                     | Projects/DocuAsk                                               |
 | 49     | Fri Dec 18   | DocuAsk part 3: Gemini embeddings and vector search with pgvector                                      | `Projects/DocuAsk/`                                            |
 | 50     | Sat Dec 19   | DocuAsk: grounded answers with citations (POST /ask)                                                   | Projects/DocuAsk                                               |
+| 51     | Dec 21       | DocuAsk part 5: SSE streaming and conversation history                                                 | Projects/DocuAsk                                               |
 
 ## Day 1 (Oct 18)
 
@@ -1583,6 +1584,41 @@ curl.exe -X POST http://localhost:8080/ask -H "Authorization: Bearer <access_tok
 ask.json: {"question": "What are hallucinations in AI tools?"}
 
 Tests: go test ./... and, in Docker, go test -race ./...
+
+## Day 51 - DocuAsk part 5: streaming answers and conversation history
+
+**What was built**
+
+- `POST /ask/stream`: answers as `text/event-stream` with `token`, `citations` (validated list plus `warning`) and `done` events. The server flushes after every event.
+- `LLMClient.Stream`, implemented in `GeminiClient` (`streamGenerateContent?alt=sse`) and in `FakeClient` (with a `TokenDelay` for slow-stream tests).
+- Client-disconnect cancellation: the request context is passed to the model call, so it stops when the client leaves. A fake slow-stream test proves it.
+- Citations are validated after the full answer is assembled, and the message is saved with its warning.
+- `GET /conversations` (paginated) and `GET /conversations/:id` (messages). Another user's conversation returns 404.
+- Follow-up questions: the last `HISTORY_MESSAGES` (6) messages go to the model, and retrieval uses a rewritten standalone question (`prompts/rewrite_v1.txt`), saved as `standalone_question`.
+- `web/demo.html`, served at `GET /demo`, to watch tokens arrive.
+- Tests: usecases, controllers, the Gemini client and the conversation repository. `go vet`, `go test` and `go test -race` in Docker (pgvector/pgvector:pg17) all pass.
+
+**What I learned**
+
+- SSE is plain HTTP with a flush after every event, so the client sees tokens as they are produced.
+- Cancelling the request context is what stops the model call, so a closed tab does not keep paying for tokens.
+- A follow-up like "which is the most serious?" cannot be searched as written, so it is rewritten into a standalone question before retrieval.
+
+**How to run**
+
+```powershell
+cd Projects\DocuAsk
+docker compose up --build -d
+# register once, then log in and keep the token
+Invoke-RestMethod -Method Post http://localhost:8080/register -ContentType "application/json" -Body '{"username":"demo_user","password":"password123"}'
+$login = Invoke-RestMethod -Method Post http://localhost:8080/login -ContentType "application/json" -Body '{"username":"demo_user","password":"password123"}'
+$tok = $login.access_token
+# upload a document
+curl.exe -X POST http://localhost:8080/documents -H "Authorization: Bearer $tok" -F "file=@testdata/docs/The risk of AI.pdf"
+# stream an answer
+curl.exe -N -X POST http://localhost:8080/ask/stream -H "Authorization: Bearer $tok" -H "Content-Type: application/json" -d '{\"question\":\"What are the risks of AI?\"}'
+# or open http://localhost:8080/demo and paste the token
+```
 
 ## Follow along
 
