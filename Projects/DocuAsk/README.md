@@ -23,6 +23,26 @@ Answers to operational and policy questions are often buried in long `.pdf`, `.d
 | Member           | Uploads documents, searches, asks questions, reads own conversations | JWT               |
 | Ingestion worker | Extracts, chunks, and embeds documents in the background             | None (in-process) |
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["Client / Demo UI"] -->|HTTP + JWT / SSE| API["Gin API (Delivery)"]
+    API --> AuthUC["Auth Usecase"]
+    API --> DocUC["Document & Search Usecases"]
+    API --> AskUC["Ask & Stream Usecases"]
+
+    DocUC --> ObjStore["ObjectStore (Cloudinary / Local)"]
+    DocUC --> PgRepo["PostgreSQL + pgvector"]
+    Worker["Ingestion Worker Pool"] -->|Extract & Rune-Chunk| ObjStore
+    Worker -->|Embed| Embedder["Embedder (Gemini / Fake)"]
+    Worker -->|Store Chunks| PgRepo
+
+    AskUC -->|Cosine Search| PgRepo
+    AskUC -->|Generate + Verify Citations| LLM["LLM Client (Gemini / Fake)"]
+    AskUC -->|Save History| PgRepo
+```
+
 ## Entity Relationship Diagram (ERD)
 
 ```mermaid
@@ -138,6 +158,19 @@ Error format everywhere: `{"error": "message"}`.
 - HNSW works immediately on an empty table and grows incrementally without needing a separate training step (`lists`) or periodic re-indexing as documents are added.
 - IVFFlat requires enough initial rows to build representative cluster centroids, making it less suitable for per-workspace incremental document uploads.
 - Changing the embedding model or `EMBED_DIM` requires a new migration and re-embedding all chunks.
+
+## Evaluation Results
+
+Full report: [docs/evals.md](./docs/evals.md) (generated with `go run ./cmd/eval` on `testdata/docs/` and `testdata/eval.json` — 22 questions across English and Amharic, using `gemini-embedding-001` and `gemini-3.5-flash-lite`, `ASK_MIN_SCORE=0.30`).
+
+| Chunk Size (runes)   | Chunks | Hit-Rate@3     | Grounded Rate | Correct Refusal Rate | Avg Latency |
+| -------------------- | ------ | -------------- | ------------- | -------------------- | ----------- |
+| 500–800 (overlap 80) | 31     | 100.0% (16/16) | 93.8% (15/16) | 83.3% (5/6)          | 10750 ms    |
+| 312–500 (overlap 50) | 50     | 100.0% (16/16) | 81.2% (13/16) | 100.0% (6/6)         | 10608 ms    |
+
+English vs Amharic (`500–800` runes, default):
+- **English (`en`):** Hit-Rate@3 `100.0% (10/10)`, Grounded Rate `90.0% (9/10)`, Refusal Rate `80.0% (4/5)`
+- **Amharic (`am`):** Hit-Rate@3 `100.0% (6/6)`, Grounded Rate `100.0% (6/6)`, Refusal Rate `100.0% (1/1)`
 
 ## Quick Start
 

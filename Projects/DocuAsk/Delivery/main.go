@@ -20,6 +20,7 @@ import (
 	infrastructure "docuask/Infrastructure"
 	repositories "docuask/Repositories"
 	usecases "docuask/Usecases"
+	"docuask/migrations"
 )
 
 func main() {
@@ -95,6 +96,14 @@ func main() {
 
 	if err := pool.Ping(startupCtx); err != nil {
 		log.Fatalf("ping database: %v", err)
+	}
+
+	if applied, err := infrastructure.RunMigrations(migrations.FS, databaseURL); err != nil {
+		log.Fatalf("database migrations failed: %v", err)
+	} else if applied {
+		log.Println("database migrations applied")
+	} else {
+		log.Println("database migrations up to date")
 	}
 
 	vectorStore := repositories.NewVectorStore(pool)
