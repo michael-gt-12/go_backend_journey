@@ -116,6 +116,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 49     | Fri Dec 18   | DocuAsk part 3: Gemini embeddings and vector search with pgvector                                      | `Projects/DocuAsk/`                                            |
 | 50     | Sat Dec 19   | DocuAsk: grounded answers with citations (POST /ask)                                                   | Projects/DocuAsk                                               |
 | 51     | Dec 21       | DocuAsk part 5: SSE streaming and conversation history                                                 | Projects/DocuAsk                                               |
+| 52     | Dec 22       | DocuAsk: workspace isolation and RAG evaluation                                                        | `Projects/DocuAsk`                                             |
 
 ## Day 1 (Oct 18)
 
@@ -1618,6 +1619,38 @@ curl.exe -X POST http://localhost:8080/documents -H "Authorization: Bearer $tok"
 # stream an answer
 curl.exe -N -X POST http://localhost:8080/ask/stream -H "Authorization: Bearer $tok" -H "Content-Type: application/json" -d '{\"question\":\"What are the risks of AI?\"}'
 # or open http://localhost:8080/demo and paste the token
+```
+
+## Day 52 (Dec 22): DocuAsk isolation, evaluation and wrap-up
+
+### What I built
+
+- End-to-end test proving User B cannot list, read, delete, search, ask against or read conversations belonging to User A
+- Startup migrations with golang-migrate, including the pgvector extension
+- `cmd/eval`, which runs 22 English and Amharic questions against two chunk sizes
+- `docs/evals.md`, an architecture diagram and an eval table
+
+| Chunk size (runes) | hit@3 | Grounded | Correct refusal |
+| ------------------ | ----- | -------- | --------------- |
+| 500–800            | 16/16 | 15/16    | 5/6             |
+| 312–500            | 16/16 | 13/16    | 6/6             |
+
+Some misses were temporary Gemini 503 errors, so these results don't show which chunk size is better.
+
+### What I learned
+
+- Workspace isolation needs a test for every data endpoint, not just search
+- Good retrieval and good answers are different things and should be measured separately
+- API failures should be counted separately from wrong answers in an eval
+
+### How to run
+
+```bash
+cd Projects/DocuAsk
+cp .env.example .env        # add your Gemini API key and other settings
+docker compose up --build   # then open the /demo page
+go test ./...
+go run ./cmd/eval           # needs Postgres with pgvector and a Gemini key
 ```
 
 ## Follow along
