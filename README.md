@@ -117,6 +117,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 50     | Sat Dec 19   | DocuAsk: grounded answers with citations (POST /ask)                                                   | Projects/DocuAsk                                               |
 | 51     | Dec 21       | DocuAsk part 5: SSE streaming and conversation history                                                 | Projects/DocuAsk                                               |
 | 52     | Dec 22       | DocuAsk: workspace isolation and RAG evaluation                                                        | `Projects/DocuAsk`                                             |
+| 53     | Wed Dec 23   | LLM Gateway part 1: provider adapters and API keys                                                     | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 
 ## Day 1 (Oct 18)
 
@@ -1652,6 +1653,36 @@ docker compose up --build   # then open the /demo page
 go test ./...
 go run ./cmd/eval           # needs Postgres with pgvector and a Gemini key
 ```
+
+## Day 53: LLM Gateway (part 1)
+
+**What I built**
+
+- Project spec and ERD for an internal LLM gateway
+- Docker Compose stack: API, Postgres, Redis, migrations and Prometheus
+- Database migrations with seeded providers, models and aliases (`chat-fake`, `chat-default`)
+- `LLMClient` adapters: a deterministic Fake client and a Gemini client with token counts and typed errors (retryable vs permanent)
+- Admin endpoints to create tenants, issue API keys and revoke them
+- API-key middleware that stores only a SHA-256 hash and a short prefix
+- `POST /v1/chat`, routed to the first target of the requested alias
+- CI workflow (`llmgateway-ci.yml`)
+
+**What I learned**
+
+- A gateway keeps provider keys, access control and routing in one place instead of in every app
+- An API key should be shown once and stored only as a hash
+- Postgres creates its user only when the data volume is first initialized, so changing `.env` later can break migrations
+
+**How to run** (PowerShell)
+
+```powershell
+cd Projects/LLM_Gateway
+Copy-Item .env.example .env
+docker compose up --build -d
+Invoke-RestMethod http://localhost:8080/healthz
+```
+
+Create a tenant with `POST /admin/tenants`, issue a key with `POST /admin/tenants/:id/keys`, then call `POST /v1/chat` with `"model": "chat-fake"`.
 
 ## Follow along
 
