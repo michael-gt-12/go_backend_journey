@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: "llm-gateway"
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: "change-me-admin-token"
+    static_configs:
+      - targets: ["api:8080"]

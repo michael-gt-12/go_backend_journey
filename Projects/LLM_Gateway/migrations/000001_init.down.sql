@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS usage_events;
+DROP TABLE IF EXISTS alias_targets;
+DROP TABLE IF EXISTS models;
+DROP TABLE IF EXISTS providers;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS tenants;
