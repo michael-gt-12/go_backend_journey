@@ -118,6 +118,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 51     | Dec 21       | DocuAsk part 5: SSE streaming and conversation history                                                 | Projects/DocuAsk                                               |
 | 52     | Dec 22       | DocuAsk: workspace isolation and RAG evaluation                                                        | `Projects/DocuAsk`                                             |
 | 53     | Wed Dec 23   | LLM Gateway part 1: provider adapters and API keys                                                     | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
+| 54     | Thu Dec 24   | LLM Gateway part 2: rate limits, quotas and usage metering                                             | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 
 ## Day 1 (Oct 18)
 
@@ -1683,6 +1684,41 @@ Invoke-RestMethod http://localhost:8080/healthz
 ```
 
 Create a tenant with `POST /admin/tenants`, issue a key with `POST /admin/tenants/:id/keys`, then call `POST /v1/chat` with `"model": "chat-fake"`.
+
+## Day 54: LLM Gateway (part 2)
+
+**What I built**
+
+- Redis fixed-window rate limiter per API key (`RATE_LIMIT_RPM`), returning 429 with `Retry-After`
+- Fail-open behaviour with a 200 ms Redis timeout and a warning log
+- Monthly token quota per tenant (UTC calendar month), checked before any provider call
+- A `usage_events` row for every authenticated `/v1/chat` request, with cost in millionths of a dollar
+- `GET /usage` for a tenant and `GET /admin/usage` across tenants
+- Unit and integration tests against Postgres and Redis
+
+**What I learned**
+
+- A rate limiter needs a clear failure policy: here a Redis outage must not take down the gateway
+- Tokens are only known after the call, so concurrent requests can overshoot a quota slightly
+- Storing cost as an integer avoids floating-point rounding errors
+
+**How to run** (PowerShell)
+
+```powershell
+cd Projects/LLM_Gateway
+docker compose up --build -d
+
+$admin = @{ Authorization = "Bearer change-me-admin-token" }   # your ADMIN_TOKEN
+$tenant = Invoke-RestMethod -Method Post http://localhost:8080/admin/tenants -Headers $admin -ContentType "application/json" -Body '{"name":"quota-demo","monthly_token_quota":1,"cache_ttl_seconds":0}'
+$key = (Invoke-RestMethod -Method Post "http://localhost:8080/admin/tenants/$($tenant.id)/keys" -Headers $admin).key
+
+$auth = @{ Authorization = "Bearer $key" }
+$body = '{"model":"chat-fake","messages":[{"role":"user","content":"hello"}]}'
+Invoke-RestMethod -Method Post http://localhost:8080/v1/chat -Headers $auth -ContentType "application/json" -Body $body   # succeeds
+Invoke-RestMethod -Method Post http://localhost:8080/v1/chat -Headers $auth -ContentType "application/json" -Body $body   # 429, quota exceeded
+```
+
+Usage totals are available at `GET /usage?from=&to=` with the same API key.
 
 ## Follow along
 
