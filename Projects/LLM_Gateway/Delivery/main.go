@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"llmgateway/Delivery/controllers"
 	"llmgateway/Delivery/routers"
@@ -27,9 +28,11 @@ func main() {
 
 	port := envOrDefault("PORT", "8080")
 	databaseURL := mustEnv(logger, "DATABASE_URL")
+	redisURL := mustEnv(logger, "REDIS_URL")
 	adminToken := mustEnv(logger, "ADMIN_TOKEN")
 	geminiAPIKey := os.Getenv("GEMINI_API_KEY")
 	geminiRPM := envIntOrDefault("GEMINI_RPM", 10)
+	rateLimitRPM := envIntOrDefault("RATE_LIMIT_RPM", 60)
 	maxOutputTokens := envIntOrDefault("MAX_OUTPUT_TOKENS", 1024)
 	requestTimeout := envDurationOrDefault("REQUEST_TIMEOUT", 60*time.Second)
 
@@ -57,8 +60,18 @@ func main() {
 		logger.Info("database migrations applied")
 	}
 
+	redisOpts, err := redis.ParseURL(redisURL)
+	if err != nil {
+		logger.Error("parse redis url", "error", err.Error())
+		os.Exit(1)
+	}
+	redisClient := redis.NewClient(redisOpts)
+	defer redisClient.Close()
+
 	tenantRepo := repositories.NewPostgresTenantRepository(pool)
 	aliasRepo := repositories.NewPostgresAliasRepository(pool)
+	usageRepo := repositories.NewPostgresUsageRepository(pool)
+	rateLimiter := infrastructure.NewRedisRateLimiter(redisClient, rateLimitRPM, logger)
 
 	clients := map[string]domain.LLMClient{
 		"fake":   infrastructure.NewFakeClient(),
@@ -66,15 +79,17 @@ func main() {
 	}
 
 	adminUC := usecases.NewAdminUsecase(tenantRepo)
-	chatUC := usecases.NewChatUsecase(aliasRepo, clients, usecases.ChatConfig{
+	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, clients, usecases.ChatConfig{
 		MaxOutputTokens: maxOutputTokens,
 	})
+	usageUC := usecases.NewUsageUsecase(usageRepo)
 
 	router := routers.SetupRouter(routers.RouterDeps{
 		AdminToken:      adminToken,
 		AdminUsecase:    adminUC,
 		AdminController: controllers.NewAdminController(adminUC),
 		ChatController:  controllers.NewChatController(chatUC),
+		UsageController: controllers.NewUsageController(usageUC),
 		HealthCheck: func(ctx context.Context) error {
 			return pool.Ping(ctx)
 		},

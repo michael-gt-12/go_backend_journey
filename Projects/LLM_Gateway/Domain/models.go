@@ -87,3 +87,43 @@ type ChatResponse struct {
 	Usage    UsageSummary `json:"usage"`
 	Cached   bool         `json:"cached"`
 }
+
+// UsageEvent represents a single authenticated /v1/chat outcome recorded in Postgres.
+type UsageEvent struct {
+	RequestID    string
+	TenantID     string
+	KeyID        string
+	Alias        string
+	Provider     string
+	Model        string
+	InputTokens  int
+	OutputTokens int
+	CostMicroUSD int64
+	LatencyMS    int
+	Status       string
+	CacheHit     bool
+}
+
+// ModelUsageSummary aggregates usage totals for a model within a time range.
+type ModelUsageSummary struct {
+	Provider     string `json:"provider"`
+	Model        string `json:"model"`
+	Requests     int64  `json:"requests"`
+	CacheHits    int64  `json:"cache_hits"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	CostMicroUSD int64  `json:"cost_microusd"`
+}
+
+// AdminUsageSummary aggregates usage totals per tenant and model within a time range.
+type AdminUsageSummary struct {
+	TenantID     string `json:"tenant_id"`
+	TenantName   string `json:"tenant_name"`
+	Provider     string `json:"provider"`
+	Model        string `json:"model"`
+	Requests     int64  `json:"requests"`
+	CacheHits    int64  `json:"cache_hits"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	CostMicroUSD int64  `json:"cost_microusd"`
+}

@@ -17,6 +17,7 @@ type RouterDeps struct {
 	AdminUsecase    domain.AdminUsecase
 	AdminController *controllers.AdminController
 	ChatController  *controllers.ChatController
+	UsageController *controllers.UsageController
 	HealthCheck     func(ctx context.Context) error
 }
 
@@ -42,10 +43,18 @@ func SetupRouter(deps RouterDeps) *gin.Engine {
 		admin.POST("/tenants", deps.AdminController.CreateTenant)
 		admin.POST("/tenants/:id/keys", deps.AdminController.CreateAPIKey)
 		admin.DELETE("/keys/:id", deps.AdminController.RevokeAPIKey)
+		if deps.UsageController != nil {
+			admin.GET("/usage", deps.UsageController.GetAdminUsage)
+		}
+	}
+
+	keyAuth := middleware.APIKeyAuthMiddleware(deps.AdminUsecase)
+	if deps.UsageController != nil {
+		r.GET("/usage", keyAuth, deps.UsageController.GetTenantUsage)
 	}
 
 	v1 := r.Group("/v1")
-	v1.Use(middleware.APIKeyAuthMiddleware(deps.AdminUsecase))
+	v1.Use(keyAuth)
 	{
 		v1.POST("/chat", deps.ChatController.Chat)
 	}

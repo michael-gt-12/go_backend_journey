@@ -83,9 +83,11 @@ go test -race ./...
 | ------ | ------------------------- | ------- | -------------------------------- |
 | GET    | `/healthz`                | none    | Health check                     |
 | POST   | `/v1/chat`                | API key | Routed chat completion           |
+| GET    | `/usage`                  | API key | Caller tenant usage report       |
 | POST   | `/admin/tenants`          | admin   | Create tenant                    |
 | POST   | `/admin/tenants/:id/keys` | admin   | Issue API key (returned once)    |
 | DELETE | `/admin/keys/:id`         | admin   | Revoke API key                   |
+| GET    | `/admin/usage`            | admin   | Cross-tenant usage report        |
 
 ## Known Limits
 

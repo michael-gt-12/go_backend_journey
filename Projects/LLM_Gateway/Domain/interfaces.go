@@ -1,10 +1,18 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // LLMClient calls an upstream LLM provider (or deterministic test double).
 type LLMClient interface {
 	Complete(ctx context.Context, req Request) (Response, error)
+}
+
+// RateLimiter enforces per-key request rate limits.
+type RateLimiter interface {
+	Allow(ctx context.Context, requestID, keyID string) (allowed bool, retryAfterSeconds int)
 }
 
 // TenantRepository manages tenants and API keys in persistent storage.
@@ -21,6 +29,14 @@ type AliasRepository interface {
 	GetTargetsByAlias(ctx context.Context, alias string) ([]AliasTarget, error)
 }
 
+// UsageRepository records usage events and queries monthly quotas and reports.
+type UsageRepository interface {
+	RecordUsageEvent(ctx context.Context, event UsageEvent) error
+	GetTenantMonthlyTokens(ctx context.Context, tenantID string, monthStart time.Time) (int64, error)
+	GetTenantUsage(ctx context.Context, tenantID string, from, to time.Time) ([]ModelUsageSummary, error)
+	GetAdminUsage(ctx context.Context, from, to time.Time) ([]AdminUsageSummary, error)
+}
+
 // AdminUsecase implements tenant and API-key lifecycle management.
 type AdminUsecase interface {
 	CreateTenant(ctx context.Context, name string, monthlyTokenQuota int64, cacheTTLSeconds int) (Tenant, error)
@@ -32,4 +48,10 @@ type AdminUsecase interface {
 // ChatUsecase validates and routes chat completion requests.
 type ChatUsecase interface {
 	Chat(ctx context.Context, auth AuthContext, requestID string, req ChatRequest) (ChatResponse, error)
+}
+
+// UsageUsecase queries tenant and admin usage summaries.
+type UsageUsecase interface {
+	GetTenantUsage(ctx context.Context, tenantID string, from, to time.Time) ([]ModelUsageSummary, error)
+	GetAdminUsage(ctx context.Context, from, to time.Time) ([]AdminUsageSummary, error)
 }

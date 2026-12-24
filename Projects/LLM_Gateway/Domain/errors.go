@@ -14,7 +14,17 @@ var (
 	ErrPromptTooLarge      = errors.New("prompt exceeds maximum length")
 	ErrCostExceeded        = errors.New("estimated request cost exceeds maximum")
 	ErrUpstreamUnavailable = errors.New("upstream provider unavailable")
+	ErrQuotaExceeded       = errors.New("monthly token quota exceeded")
 )
+
+// RateLimitError indicates the API key exceeded its per-minute request limit.
+type RateLimitError struct {
+	RetryAfterSeconds int
+}
+
+func (e *RateLimitError) Error() string {
+	return "rate limit exceeded"
+}
 
 // ProviderError distinguishes retryable upstream failures (timeout, 429, 5xx)
 // from permanent client/request errors (other 4xx).

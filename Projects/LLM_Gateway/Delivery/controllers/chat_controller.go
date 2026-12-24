@@ -3,6 +3,7 @@ package controllers
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -35,7 +36,13 @@ func (ctrl *ChatController) Chat(c *gin.Context) {
 
 	resp, err := ctrl.uc.Chat(c.Request.Context(), authCtx, reqID, req)
 	if err != nil {
+		var rlErr *domain.RateLimitError
 		switch {
+		case errors.As(err, &rlErr):
+			c.Header("Retry-After", strconv.Itoa(rlErr.RetryAfterSeconds))
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": rlErr.Error()})
+		case errors.Is(err, domain.ErrQuotaExceeded):
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": domain.ErrQuotaExceeded.Error()})
 		case errors.Is(err, domain.ErrUnknownAlias), errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrCostExceeded):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		case errors.Is(err, domain.ErrPromptTooLarge):
