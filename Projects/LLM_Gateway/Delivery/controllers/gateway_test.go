@@ -116,7 +116,7 @@ func TestGateway_AdminAndChatFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := newMemTenantRepo()
 	adminUC := usecases.NewAdminUsecase(repo)
-	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, map[string]domain.LLMClient{
+	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, nil, map[string]domain.LLMClient{
 		"fake": infrastructure.NewFakeClient(),
 	}, usecases.ChatConfig{MaxOutputTokens: 1024})
 

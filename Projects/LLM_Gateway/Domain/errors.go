@@ -26,6 +26,23 @@ func (e *RateLimitError) Error() string {
 	return "rate limit exceeded"
 }
 
+// UpstreamUnavailableError indicates all targets failed or had open breakers.
+type UpstreamUnavailableError struct {
+	RetryAfterSeconds int
+	Message           string
+}
+
+func (e *UpstreamUnavailableError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return ErrUpstreamUnavailable.Error()
+}
+
+func (e *UpstreamUnavailableError) Unwrap() error {
+	return ErrUpstreamUnavailable
+}
+
 // ProviderError distinguishes retryable upstream failures (timeout, 429, 5xx)
 // from permanent client/request errors (other 4xx).
 type ProviderError struct {

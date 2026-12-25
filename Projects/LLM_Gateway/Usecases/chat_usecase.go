@@ -4,51 +4,75 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"strings"
 	"time"
 
 	domain "llmgateway/Domain"
 )
 
-const defaultMaxTokens = 512
+const (
+	defaultMaxTokens      = 512
+	defaultMaxAttempts    = 3
+	defaultRetryBaseDelay = 100 * time.Millisecond
+	defaultRequestTimeout = 60 * time.Second
+)
 
-// ChatConfig holds request limits for ChatUsecase.
+// ChatConfig holds request limits, retry, and timeout settings for ChatUsecase.
 type ChatConfig struct {
 	MaxOutputTokens int
+	MaxAttempts     int
+	RetryBaseDelay  time.Duration
+	RequestTimeout  time.Duration
 }
 
 type chatUsecase struct {
-	aliases domain.AliasRepository
-	tenants domain.TenantRepository
-	usage   domain.UsageRepository
-	limiter domain.RateLimiter
-	clients map[string]domain.LLMClient
-	cfg     ChatConfig
+	aliases  domain.AliasRepository
+	tenants  domain.TenantRepository
+	usage    domain.UsageRepository
+	limiter  domain.RateLimiter
+	breakers domain.CircuitBreakerRegistry
+	clients  map[string]domain.LLMClient
+	cfg      ChatConfig
 }
 
-// NewChatUsecase constructs a domain.ChatUsecase with rate limiting, quota checks, and usage metering.
+// NewChatUsecase constructs a domain.ChatUsecase with rate limiting, quota, retries, fallback, and circuit breaking.
 func NewChatUsecase(
 	aliases domain.AliasRepository,
 	tenants domain.TenantRepository,
 	usage domain.UsageRepository,
 	limiter domain.RateLimiter,
+	breakers domain.CircuitBreakerRegistry,
 	clients map[string]domain.LLMClient,
 	cfg ChatConfig,
 ) domain.ChatUsecase {
 	if cfg.MaxOutputTokens <= 0 {
 		cfg.MaxOutputTokens = 1024
 	}
+	if cfg.MaxAttempts <= 0 {
+		cfg.MaxAttempts = defaultMaxAttempts
+	}
+	if cfg.RetryBaseDelay <= 0 {
+		cfg.RetryBaseDelay = defaultRetryBaseDelay
+	}
+	if cfg.RequestTimeout <= 0 {
+		cfg.RequestTimeout = defaultRequestTimeout
+	}
 	return &chatUsecase{
-		aliases: aliases,
-		tenants: tenants,
-		usage:   usage,
-		limiter: limiter,
-		clients: clients,
-		cfg:     cfg,
+		aliases:  aliases,
+		tenants:  tenants,
+		usage:    usage,
+		limiter:  limiter,
+		breakers: breakers,
+		clients:  clients,
+		cfg:      cfg,
 	}
 }
 
 func (u *chatUsecase) Chat(ctx context.Context, auth domain.AuthContext, requestID string, req domain.ChatRequest) (domain.ChatResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, u.cfg.RequestTimeout)
+	defer cancel()
+
 	start := time.Now()
 	alias := strings.TrimSpace(req.Model)
 
@@ -110,8 +134,6 @@ func (u *chatUsecase) Chat(ctx context.Context, auth domain.AuthContext, request
 		return domain.ChatResponse{}, fmt.Errorf("%w: %s", domain.ErrUnknownAlias, alias)
 	}
 
-	target := targets[0]
-
 	// 3. Monthly token quota check (FR-19).
 	if u.tenants != nil && u.usage != nil {
 		tenant, err := u.tenants.GetTenantByID(ctx, auth.TenantID)
@@ -128,8 +150,8 @@ func (u *chatUsecase) Chat(ctx context.Context, auth domain.AuthContext, request
 				TenantID:  auth.TenantID,
 				KeyID:     auth.KeyID,
 				Alias:     alias,
-				Provider:  target.Provider,
-				Model:     target.Model,
+				Provider:  targets[0].Provider,
+				Model:     targets[0].Model,
 				LatencyMS: int(time.Since(start).Milliseconds()),
 				Status:    "quota_exceeded",
 			})
@@ -137,87 +159,162 @@ func (u *chatUsecase) Chat(ctx context.Context, auth domain.AuthContext, request
 		}
 	}
 
-	// 4. Call provider.
-	client, ok := u.clients[target.Provider]
-	if !ok {
-		u.recordEvent(ctx, domain.UsageEvent{
-			RequestID: requestID,
-			TenantID:  auth.TenantID,
-			KeyID:     auth.KeyID,
-			Alias:     alias,
-			Provider:  target.Provider,
-			Model:     target.Model,
-			LatencyMS: int(time.Since(start).Milliseconds()),
-			Status:    "failed",
-		})
-		return domain.ChatResponse{}, fmt.Errorf("%w: provider %s is not configured", domain.ErrUpstreamUnavailable, target.Provider)
-	}
+	// 4. Route through ordered targets with circuit breaker, retries, and fallback (FR-25 to FR-29).
+	var lastErr error
+	var lastTarget domain.AliasTarget
 
-	resp, err := client.Complete(ctx, domain.Request{
-		Model:       target.Model,
-		Messages:    req.Messages,
-		Temperature: temp,
-		MaxTokens:   maxTokens,
-	})
-	if err != nil {
-		status := "failed"
-		mappedErr := fmt.Errorf("%w: %s", domain.ErrUpstreamUnavailable, err.Error())
-		if domain.IsPermanent(err) {
-			status = "rejected"
-			mappedErr = fmt.Errorf("%w: %s", domain.ErrInvalidInput, err.Error())
+	for _, target := range targets {
+		if ctx.Err() != nil {
+			lastErr = ctx.Err()
+			lastTarget = target
+			break
 		}
-		u.recordEvent(ctx, domain.UsageEvent{
-			RequestID: requestID,
-			TenantID:  auth.TenantID,
-			KeyID:     auth.KeyID,
-			Alias:     alias,
-			Provider:  target.Provider,
-			Model:     target.Model,
-			LatencyMS: int(time.Since(start).Milliseconds()),
-			Status:    status,
+
+		lastTarget = target
+		targetKey := target.Provider + ":" + target.Model
+
+		if u.breakers != nil && !u.breakers.Allow(targetKey) {
+			lastErr = fmt.Errorf("circuit breaker open for %s", targetKey)
+			continue
+		}
+
+		client, ok := u.clients[target.Provider]
+		if !ok {
+			if u.breakers != nil {
+				u.breakers.RecordFailure(targetKey)
+			}
+			lastErr = fmt.Errorf("provider %s is not configured", target.Provider)
+			continue
+		}
+
+		resp, permanent, callErr := u.callWithRetries(ctx, client, domain.Request{
+			Model:       target.Model,
+			Messages:    req.Messages,
+			Temperature: temp,
+			MaxTokens:   maxTokens,
 		})
-		return domain.ChatResponse{}, mappedErr
+		if callErr == nil {
+			if u.breakers != nil {
+				u.breakers.RecordSuccess(targetKey)
+			}
+			modelUsed := resp.Model
+			if modelUsed == "" {
+				modelUsed = target.Model
+			}
+			costMicroUSD := computeCostMicroUSD(resp.InputTokens, resp.OutputTokens, target)
+			u.recordEvent(ctx, domain.UsageEvent{
+				RequestID:    requestID,
+				TenantID:     auth.TenantID,
+				KeyID:        auth.KeyID,
+				Alias:        alias,
+				Provider:     target.Provider,
+				Model:        modelUsed,
+				InputTokens:  resp.InputTokens,
+				OutputTokens: resp.OutputTokens,
+				CostMicroUSD: costMicroUSD,
+				LatencyMS:    int(time.Since(start).Milliseconds()),
+				Status:       "success",
+				CacheHit:     false,
+			})
+			return domain.ChatResponse{
+				ID:       requestID,
+				Content:  resp.Content,
+				Model:    modelUsed,
+				Provider: target.Provider,
+				Usage: domain.UsageSummary{
+					InputTokens:  resp.InputTokens,
+					OutputTokens: resp.OutputTokens,
+				},
+				Cached: false,
+			}, nil
+		}
+
+		if permanent {
+			// Permanent 4xx request error: never retry and never fall back (FR-25, FR-26).
+			u.recordEvent(ctx, domain.UsageEvent{
+				RequestID: requestID,
+				TenantID:  auth.TenantID,
+				KeyID:     auth.KeyID,
+				Alias:     alias,
+				Provider:  target.Provider,
+				Model:     target.Model,
+				LatencyMS: int(time.Since(start).Milliseconds()),
+				Status:    "rejected",
+			})
+			return domain.ChatResponse{}, fmt.Errorf("%w: %s", domain.ErrInvalidInput, callErr.Error())
+		}
+
+		if u.breakers != nil {
+			u.breakers.RecordFailure(targetKey)
+		}
+		lastErr = callErr
 	}
 
-	modelUsed := resp.Model
-	if modelUsed == "" {
-		modelUsed = target.Model
-	}
-
-	costMicroUSD := computeCostMicroUSD(resp.InputTokens, resp.OutputTokens, target)
 	u.recordEvent(ctx, domain.UsageEvent{
-		RequestID:    requestID,
-		TenantID:     auth.TenantID,
-		KeyID:        auth.KeyID,
-		Alias:        alias,
-		Provider:     target.Provider,
-		Model:        modelUsed,
-		InputTokens:  resp.InputTokens,
-		OutputTokens: resp.OutputTokens,
-		CostMicroUSD: costMicroUSD,
-		LatencyMS:    int(time.Since(start).Milliseconds()),
-		Status:       "success",
-		CacheHit:     false,
+		RequestID: requestID,
+		TenantID:  auth.TenantID,
+		KeyID:     auth.KeyID,
+		Alias:     alias,
+		Provider:  lastTarget.Provider,
+		Model:     lastTarget.Model,
+		LatencyMS: int(time.Since(start).Milliseconds()),
+		Status:    "failed",
 	})
+	msg := "all upstream targets failed"
+	if lastErr != nil {
+		msg = fmt.Sprintf("all upstream targets failed: %v", lastErr)
+	}
+	return domain.ChatResponse{}, &domain.UpstreamUnavailableError{
+		RetryAfterSeconds: 30,
+		Message:           msg,
+	}
+}
 
-	return domain.ChatResponse{
-		ID:       requestID,
-		Content:  resp.Content,
-		Model:    modelUsed,
-		Provider: target.Provider,
-		Usage: domain.UsageSummary{
-			InputTokens:  resp.InputTokens,
-			OutputTokens: resp.OutputTokens,
-		},
-		Cached: false,
-	}, nil
+func (u *chatUsecase) callWithRetries(ctx context.Context, client domain.LLMClient, req domain.Request) (domain.Response, bool, error) {
+	var lastErr error
+	for attempt := 1; attempt <= u.cfg.MaxAttempts; attempt++ {
+		if ctx.Err() != nil {
+			return domain.Response{}, false, ctx.Err()
+		}
+
+		resp, err := client.Complete(ctx, req)
+		if err == nil {
+			return resp, false, nil
+		}
+		if domain.IsPermanent(err) {
+			return domain.Response{}, true, err
+		}
+		lastErr = err
+
+		if attempt < u.cfg.MaxAttempts {
+			wait := backoffWithJitter(u.cfg.RetryBaseDelay, attempt)
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return domain.Response{}, false, ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	return domain.Response{}, false, lastErr
+}
+
+func backoffWithJitter(base time.Duration, attempt int) time.Duration {
+	exp := base * time.Duration(1<<(attempt-1))
+	if exp <= 0 {
+		return base
+	}
+	jitter := time.Duration(rand.Int64N(int64(exp/2 + 1)))
+	return exp + jitter
 }
 
 func (u *chatUsecase) recordEvent(ctx context.Context, event domain.UsageEvent) {
 	if u.usage == nil {
 		return
 	}
-	_ = u.usage.RecordUsageEvent(ctx, event)
+	// Use WithoutCancel so request timeout/cancellation doesn't drop the metering row.
+	_ = u.usage.RecordUsageEvent(context.WithoutCancel(ctx), event)
 }
 
 func computeCostMicroUSD(inputTokens, outputTokens int, target domain.AliasTarget) int64 {

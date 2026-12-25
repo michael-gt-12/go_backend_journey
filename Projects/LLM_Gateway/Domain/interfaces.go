@@ -15,6 +15,13 @@ type RateLimiter interface {
 	Allow(ctx context.Context, requestID, keyID string) (allowed bool, retryAfterSeconds int)
 }
 
+// CircuitBreakerRegistry tracks per-target circuit breaker state.
+type CircuitBreakerRegistry interface {
+	Allow(target string) bool
+	RecordSuccess(target string)
+	RecordFailure(target string)
+}
+
 // TenantRepository manages tenants and API keys in persistent storage.
 type TenantRepository interface {
 	CreateTenant(ctx context.Context, name string, monthlyTokenQuota int64, cacheTTLSeconds int) (Tenant, error)

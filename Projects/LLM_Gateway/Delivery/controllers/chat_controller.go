@@ -37,6 +37,7 @@ func (ctrl *ChatController) Chat(c *gin.Context) {
 	resp, err := ctrl.uc.Chat(c.Request.Context(), authCtx, reqID, req)
 	if err != nil {
 		var rlErr *domain.RateLimitError
+		var upErr *domain.UpstreamUnavailableError
 		switch {
 		case errors.As(err, &rlErr):
 			c.Header("Retry-After", strconv.Itoa(rlErr.RetryAfterSeconds))
@@ -47,7 +48,13 @@ func (ctrl *ChatController) Chat(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		case errors.Is(err, domain.ErrPromptTooLarge):
 			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error()})
+		case errors.As(err, &upErr):
+			if upErr.RetryAfterSeconds > 0 {
+				c.Header("Retry-After", strconv.Itoa(upErr.RetryAfterSeconds))
+			}
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": upErr.Error()})
 		case errors.Is(err, domain.ErrUpstreamUnavailable):
+			c.Header("Retry-After", "30")
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})

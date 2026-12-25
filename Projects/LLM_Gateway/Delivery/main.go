@@ -34,6 +34,9 @@ func main() {
 	geminiRPM := envIntOrDefault("GEMINI_RPM", 10)
 	rateLimitRPM := envIntOrDefault("RATE_LIMIT_RPM", 60)
 	maxOutputTokens := envIntOrDefault("MAX_OUTPUT_TOKENS", 1024)
+	maxAttempts := envIntOrDefault("MAX_ATTEMPTS", 3)
+	breakerFailures := envIntOrDefault("BREAKER_FAILURES", 5)
+	breakerCooldown := envDurationOrDefault("BREAKER_COOLDOWN", 30*time.Second)
 	requestTimeout := envDurationOrDefault("REQUEST_TIMEOUT", 60*time.Second)
 
 	startupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -72,6 +75,7 @@ func main() {
 	aliasRepo := repositories.NewPostgresAliasRepository(pool)
 	usageRepo := repositories.NewPostgresUsageRepository(pool)
 	rateLimiter := infrastructure.NewRedisRateLimiter(redisClient, rateLimitRPM, logger)
+	breakers := infrastructure.NewBreakerRegistry(breakerFailures, breakerCooldown, logger)
 
 	clients := map[string]domain.LLMClient{
 		"fake":   infrastructure.NewFakeClient(),
@@ -79,8 +83,10 @@ func main() {
 	}
 
 	adminUC := usecases.NewAdminUsecase(tenantRepo)
-	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, clients, usecases.ChatConfig{
+	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, breakers, clients, usecases.ChatConfig{
 		MaxOutputTokens: maxOutputTokens,
+		MaxAttempts:     maxAttempts,
+		RequestTimeout:  requestTimeout,
 	})
 	usageUC := usecases.NewUsageUsecase(usageRepo)
 
