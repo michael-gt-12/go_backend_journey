@@ -119,6 +119,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 52     | Dec 22       | DocuAsk: workspace isolation and RAG evaluation                                                        | `Projects/DocuAsk`                                             |
 | 53     | Wed Dec 23   | LLM Gateway part 1: provider adapters and API keys                                                     | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 | 54     | Thu Dec 24   | LLM Gateway part 2: rate limits, quotas and usage metering                                             | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
+| 55     | Fri Dec 25   | LLM Gateway: retries, fallback and circuit breaker                                                     | Projects/LLM_Gateway                                           |
 
 ## Day 1 (Oct 18)
 
@@ -1719,6 +1720,38 @@ Invoke-RestMethod -Method Post http://localhost:8080/v1/chat -Headers $auth -Con
 ```
 
 Usage totals are available at `GET /usage?from=&to=` with the same API key.
+
+## Day 55 - LLM Gateway: Reliability
+
+**What I built**
+
+- Typed errors: timeouts, 429 and 5xx are retryable; other 4xx are permanent
+- Retries with exponential backoff and jitter, up to `MAX_ATTEMPTS` per target
+- Fallback chain across the ordered targets of a model alias
+- Circuit breaker per provider and model (closed, open, half-open), with state changes logged through `slog`
+- `REQUEST_TIMEOUT` for the whole request, with cancellation on client disconnect
+- 503 with `Retry-After` when all targets fail; 400 without fallback for a permanent request error
+- `FlakyClient` and tests for retries, fallback, breaker opening and recovery, and timeouts
+
+**What I learned**
+
+- Only transient errors are worth retrying; retrying a bad request just repeats the failure
+- A circuit breaker skips a failing target immediately instead of waiting on it every time
+- A failing test client makes outage behavior testable without a real provider
+
+**How to run**
+
+```powershell
+cd Projects\LLM_Gateway
+docker compose up --build
+```
+
+Run the tests with the race detector:
+
+```powershell
+docker compose up -d db redis migrate
+docker run --rm --network llm_gateway_default --env-file .env -v "${PWD}:/src" -w /src golang:1.26 go test -race ./...
+```
 
 ## Follow along
 
