@@ -120,6 +120,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 53     | Wed Dec 23   | LLM Gateway part 1: provider adapters and API keys                                                     | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 | 54     | Thu Dec 24   | LLM Gateway part 2: rate limits, quotas and usage metering                                             | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 | 55     | Fri Dec 25   | LLM Gateway: retries, fallback and circuit breaker                                                     | Projects/LLM_Gateway                                           |
+| 56     | Sat Dec 26   | LLM Gateway: response caching and cost control                                                         | Projects/LLM_Gateway                                           |
 
 ## Day 1 (Oct 18)
 
@@ -1752,6 +1753,64 @@ Run the tests with the race detector:
 docker compose up -d db redis migrate
 docker run --rm --network llm_gateway_default --env-file .env -v "${PWD}:/src" -w /src golang:1.26 go test -race ./...
 ```
+
+## Day 56: LLM Gateway, response caching and cost control
+
+### What I built
+
+- A tenant-isolated Redis response cache, used only when `temperature` is 0 and the tenant's `cache_ttl_seconds` is above 0
+- Cache key `cache:{tenant_id}:{sha256(alias, messages, temperature, max_tokens)}`, with messages trimmed and line endings normalised
+- An `X-Cache: HIT` or `MISS` response header
+- Cache hits recorded with 0 tokens and 0 cost: they skip the monthly quota but still count against the rate limit
+- Fail-open behaviour: if Redis is unavailable, the gateway logs a warning (200ms timeout) and carries on
+- A prompt-size limit (`MAX_PROMPT_CHARS`, counted in runes) that returns 413
+- A worst-case cost limit (`MAX_REQUEST_COST_USD`) that returns 400
+- Tests for cache hits, bypass cases, tenant isolation and both limits
+
+### What I learned
+
+- The tenant ID must be part of the cache key, or one tenant could receive another's answer
+- A monthly quota limits total usage, but one large request still needs its own cost ceiling
+- Counting runes instead of bytes treats Amharic and other multi-byte text fairly
+
+### Live verification
+
+Run against Docker Compose (`api`, `db`, `redis`), sending the same request twice:
+
+| Request | X-Cache | Status    | Input tokens | Output tokens | Cost (microUSD) |
+| ------- | ------- | --------- | ------------ | ------------- | --------------- |
+| 1st     | MISS    | success   | 4            | 10            | 0               |
+| 2nd     | HIT     | cache_hit | 0            | 0             | 0               |
+
+`GET /usage` reported 2 requests and 1 cache hit.
+
+### How to run
+
+From `Projects/LLM_Gateway`, set up `.env` from `.env.example`, then:
+
+```powershell
+docker compose up --build
+```
+
+Create a tenant and an API key with the admin endpoints (`POST /admin/tenants`, then `POST /admin/tenants/:id/keys`). Give the tenant a `cache_ttl_seconds` above 0.
+
+Save this as `body.json`:
+
+```json
+{
+  "model": "chat-fake",
+  "temperature": 0,
+  "messages": [{ "role": "user", "content": "What is a circuit breaker?" }]
+}
+```
+
+Send it twice. The first response should show `X-Cache: MISS` and the second `X-Cache: HIT`.
+
+```powershell
+curl.exe -i -X POST http://localhost:8080/v1/chat -H "Authorization: Bearer <YOUR_KEY>" -H "Content-Type: application/json" -d "@body.json"
+```
+
+Run the tests with `go test ./...`
 
 ## Follow along
 
