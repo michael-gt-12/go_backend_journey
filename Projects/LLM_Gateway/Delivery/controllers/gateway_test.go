@@ -116,7 +116,7 @@ func TestGateway_AdminAndChatFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := newMemTenantRepo()
 	adminUC := usecases.NewAdminUsecase(repo)
-	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, nil, map[string]domain.LLMClient{
+	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, nil, nil, map[string]domain.LLMClient{
 		"fake": infrastructure.NewFakeClient(),
 	}, usecases.ChatConfig{MaxOutputTokens: 1024})
 
@@ -178,6 +178,7 @@ func TestGateway_AdminAndChatFlow(t *testing.T) {
 	r.ServeHTTP(wChat, reqChat)
 	require.Equal(t, http.StatusOK, wChat.Code)
 	require.NotEmpty(t, wChat.Header().Get("X-Request-ID"))
+	require.Equal(t, "MISS", wChat.Header().Get("X-Cache"))
 	var chatResp domain.ChatResponse
 	require.NoError(t, json.Unmarshal(wChat.Body.Bytes(), &chatResp))
 	require.Equal(t, "fake", chatResp.Provider)

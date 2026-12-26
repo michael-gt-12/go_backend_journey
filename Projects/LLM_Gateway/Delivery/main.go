@@ -34,6 +34,8 @@ func main() {
 	geminiRPM := envIntOrDefault("GEMINI_RPM", 10)
 	rateLimitRPM := envIntOrDefault("RATE_LIMIT_RPM", 60)
 	maxOutputTokens := envIntOrDefault("MAX_OUTPUT_TOKENS", 1024)
+	maxPromptChars := envIntOrDefault("MAX_PROMPT_CHARS", 20000)
+	maxRequestCostUSD := envFloatOrDefault("MAX_REQUEST_COST_USD", 0.05)
 	maxAttempts := envIntOrDefault("MAX_ATTEMPTS", 3)
 	breakerFailures := envIntOrDefault("BREAKER_FAILURES", 5)
 	breakerCooldown := envDurationOrDefault("BREAKER_COOLDOWN", 30*time.Second)
@@ -76,6 +78,7 @@ func main() {
 	usageRepo := repositories.NewPostgresUsageRepository(pool)
 	rateLimiter := infrastructure.NewRedisRateLimiter(redisClient, rateLimitRPM, logger)
 	breakers := infrastructure.NewBreakerRegistry(breakerFailures, breakerCooldown, logger)
+	cache := infrastructure.NewRedisCache(redisClient, logger)
 
 	clients := map[string]domain.LLMClient{
 		"fake":   infrastructure.NewFakeClient(),
@@ -83,10 +86,12 @@ func main() {
 	}
 
 	adminUC := usecases.NewAdminUsecase(tenantRepo)
-	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, breakers, clients, usecases.ChatConfig{
-		MaxOutputTokens: maxOutputTokens,
-		MaxAttempts:     maxAttempts,
-		RequestTimeout:  requestTimeout,
+	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, breakers, cache, clients, usecases.ChatConfig{
+		MaxOutputTokens:   maxOutputTokens,
+		MaxPromptChars:    maxPromptChars,
+		MaxRequestCostUSD: maxRequestCostUSD,
+		MaxAttempts:       maxAttempts,
+		RequestTimeout:    requestTimeout,
 	})
 	usageUC := usecases.NewUsageUsecase(usageRepo)
 
@@ -154,6 +159,15 @@ func envIntOrDefault(key string, def int) int {
 func envDurationOrDefault(key string, def time.Duration) time.Duration {
 	if v := os.Getenv(key); v != "" {
 		if parsed, err := time.ParseDuration(v); err == nil {
+			return parsed
+		}
+	}
+	return def
+}
+
+func envFloatOrDefault(key string, def float64) float64 {
+	if v := os.Getenv(key); v != "" {
+		if parsed, err := strconv.ParseFloat(v, 64); err == nil {
 			return parsed
 		}
 	}

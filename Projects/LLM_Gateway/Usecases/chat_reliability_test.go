@@ -27,7 +27,7 @@ func TestChatUsecase_RetriesFallbackAndCircuitBreaker(t *testing.T) {
 				"chat-test": {{Alias: "chat-test", Position: 1, Provider: "flaky", Model: "m1"}},
 			},
 		}
-		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, nil, map[string]domain.LLMClient{
 			"flaky": flaky,
 		}, ChatConfig{MaxAttempts: 3, RetryBaseDelay: time.Millisecond})
 
@@ -54,7 +54,7 @@ func TestChatUsecase_RetriesFallbackAndCircuitBreaker(t *testing.T) {
 				},
 			},
 		}
-		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, nil, map[string]domain.LLMClient{
 			"perm":   perm,
 			"backup": backup,
 		}, ChatConfig{MaxAttempts: 3, RetryBaseDelay: time.Millisecond})
@@ -88,7 +88,7 @@ func TestChatUsecase_RetriesFallbackAndCircuitBreaker(t *testing.T) {
 		breakers := infrastructure.NewBreakerRegistry(2, 40*time.Millisecond, logger)
 		usageRepo := &memUsageRepo{}
 
-		uc := NewChatUsecase(aliases, tenantRepo, usageRepo, nil, breakers, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenantRepo, usageRepo, nil, breakers, nil, map[string]domain.LLMClient{
 			"primary":  primary,
 			"fallback": fallback,
 		}, ChatConfig{MaxAttempts: 2, RetryBaseDelay: time.Millisecond})
@@ -133,7 +133,7 @@ func TestChatUsecase_RetriesFallbackAndCircuitBreaker(t *testing.T) {
 				"chat-default": {{Alias: "chat-default", Position: 1, Provider: "down", Model: "m1"}},
 			},
 		}
-		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, nil, map[string]domain.LLMClient{
 			"down": down,
 		}, ChatConfig{MaxAttempts: 2, RetryBaseDelay: time.Millisecond})
 
@@ -153,7 +153,7 @@ func TestChatUsecase_RetriesFallbackAndCircuitBreaker(t *testing.T) {
 				"chat-slow": {{Alias: "chat-slow", Position: 1, Provider: "slow", Model: "m1"}},
 			},
 		}
-		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenantRepo, &memUsageRepo{}, nil, nil, nil, map[string]domain.LLMClient{
 			"slow": slow,
 		}, ChatConfig{MaxAttempts: 2, RetryBaseDelay: time.Millisecond, RequestTimeout: 30 * time.Millisecond})
 

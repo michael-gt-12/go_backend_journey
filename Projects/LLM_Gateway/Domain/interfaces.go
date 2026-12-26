@@ -22,6 +22,12 @@ type CircuitBreakerRegistry interface {
 	RecordFailure(target string)
 }
 
+// ResponseCache caches deterministic chat responses per tenant.
+type ResponseCache interface {
+	Get(ctx context.Context, requestID, key string) (ChatResponse, bool)
+	Set(ctx context.Context, requestID, key string, resp ChatResponse, ttl time.Duration)
+}
+
 // TenantRepository manages tenants and API keys in persistent storage.
 type TenantRepository interface {
 	CreateTenant(ctx context.Context, name string, monthlyTokenQuota int64, cacheTTLSeconds int) (Tenant, error)

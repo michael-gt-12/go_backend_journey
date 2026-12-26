@@ -62,5 +62,10 @@ func (ctrl *ChatController) Chat(c *gin.Context) {
 		return
 	}
 
+	if resp.Cached {
+		c.Header("X-Cache", "HIT")
+	} else {
+		c.Header("X-Cache", "MISS")
+	}
 	c.JSON(http.StatusOK, resp)
 }

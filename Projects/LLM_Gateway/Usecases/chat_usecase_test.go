@@ -88,7 +88,7 @@ func TestChatUsecase_RoutingAndValidation(t *testing.T) {
 	}
 	usageRepo := &memUsageRepo{}
 	tenantRepo := stubTenantRepo{tenant: domain.Tenant{ID: "t1", MonthlyTokenQuota: 10000}}
-	uc := NewChatUsecase(aliases, tenantRepo, usageRepo, stubLimiter{allowed: true}, nil, clients, ChatConfig{MaxOutputTokens: 1024, RetryBaseDelay: time.Millisecond})
+	uc := NewChatUsecase(aliases, tenantRepo, usageRepo, stubLimiter{allowed: true}, nil, nil, clients, ChatConfig{MaxOutputTokens: 1024, RetryBaseDelay: time.Millisecond})
 	auth := domain.AuthContext{TenantID: "t1", KeyID: "k1"}
 
 	t.Run("routes valid request to first target", func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestChatUsecase_RoutingAndValidation(t *testing.T) {
 
 	t.Run("rate limit and quota exceeded record usage events", func(t *testing.T) {
 		rlUsage := &memUsageRepo{}
-		rlUC := NewChatUsecase(aliases, tenantRepo, rlUsage, stubLimiter{allowed: false, retryAfter: 12}, nil, clients, ChatConfig{MaxOutputTokens: 1024, RetryBaseDelay: time.Millisecond})
+		rlUC := NewChatUsecase(aliases, tenantRepo, rlUsage, stubLimiter{allowed: false, retryAfter: 12}, nil, nil, clients, ChatConfig{MaxOutputTokens: 1024, RetryBaseDelay: time.Millisecond})
 		_, err := rlUC.Chat(context.Background(), auth, "req_rl", domain.ChatRequest{
 			Model:    "chat-fake",
 			Messages: []domain.Message{{Role: "user", Content: "hi"}},
@@ -155,7 +155,7 @@ func TestChatUsecase_RoutingAndValidation(t *testing.T) {
 		require.Equal(t, "rate_limited", rlUsage.events[0].Status)
 
 		qUsage := &memUsageRepo{monthlyUsed: 10000}
-		qUC := NewChatUsecase(aliases, tenantRepo, qUsage, stubLimiter{allowed: true}, nil, clients, ChatConfig{MaxOutputTokens: 1024, RetryBaseDelay: time.Millisecond})
+		qUC := NewChatUsecase(aliases, tenantRepo, qUsage, stubLimiter{allowed: true}, nil, nil, clients, ChatConfig{MaxOutputTokens: 1024, RetryBaseDelay: time.Millisecond})
 		_, err = qUC.Chat(context.Background(), auth, "req_q", domain.ChatRequest{
 			Model:    "chat-fake",
 			Messages: []domain.Message{{Role: "user", Content: "hi"}},
