@@ -121,6 +121,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 54     | Thu Dec 24   | LLM Gateway part 2: rate limits, quotas and usage metering                                             | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 | 55     | Fri Dec 25   | LLM Gateway: retries, fallback and circuit breaker                                                     | Projects/LLM_Gateway                                           |
 | 56     | Sat Dec 26   | LLM Gateway: response caching and cost control                                                         | Projects/LLM_Gateway                                           |
+| 57     | Mon Dec 28   | LLM Gateway part 5: Prometheus metrics, slog logging, ship v1.0                                        | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 
 ## Day 1 (Oct 18)
 
@@ -1811,6 +1812,32 @@ curl.exe -i -X POST http://localhost:8080/v1/chat -H "Authorization: Bearer <YOU
 ```
 
 Run the tests with `go test ./...`
+
+## Day 57: LLM Gateway, Observability and Ship
+
+**What was built**
+
+- `GET /metrics` endpoint protected by `ADMIN_TOKEN`, exposing requests, latency, tokens, cache hits, circuit breaker state and fallbacks
+- Structured JSON request logging with `slog`, including a `request_id` on every request log
+- Tests for the metrics, the endpoint auth and secret redaction in logs
+- Architecture diagram and failure-handling table in the project README
+
+**What I learned**
+
+- Counters track totals, histograms track latency distribution, and gauges track current state such as a circuit breaker
+- A request ID connects a client's response to the matching server log
+- Logs must never contain API keys, tokens, prompts or answers, and a test can check this
+
+**How to run**
+
+```bash
+cd Projects/LLM_Gateway
+cp .env.example .env    # set ADMIN_TOKEN, and GEMINI_API_KEY for real calls
+docker compose up --build -d
+curl -H "Authorization: Bearer <ADMIN_TOKEN>" http://localhost:8080/metrics
+```
+
+Prometheus runs at http://localhost:9090 (try the query `llmgateway_requests_total`). If you change `ADMIN_TOKEN`, update `credentials` in `prometheus.yml` to match. On Windows PowerShell, use `curl.exe`.
 
 ## Follow along
 
