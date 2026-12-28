@@ -28,6 +28,15 @@ type ResponseCache interface {
 	Set(ctx context.Context, requestID, key string, resp ChatResponse, ttl time.Duration)
 }
 
+// MetricsRecorder records gateway observability metrics without coupling to Prometheus.
+type MetricsRecorder interface {
+	ObserveRequest(tenantID, model, status string, latencySeconds float64)
+	AddTokens(tenantID, model string, inputTokens, outputTokens int)
+	IncCacheHit(tenantID, model string)
+	IncFallback(alias, fromTarget, toTarget string)
+	SetBreakerState(target string, state int)
+}
+
 // TenantRepository manages tenants and API keys in persistent storage.
 type TenantRepository interface {
 	CreateTenant(ctx context.Context, name string, monthlyTokenQuota int64, cacheTTLSeconds int) (Tenant, error)

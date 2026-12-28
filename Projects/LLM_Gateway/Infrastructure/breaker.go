@@ -42,6 +42,7 @@ type BreakerRegistry struct {
 	cooldown         time.Duration
 	logger           *slog.Logger
 	now              func() time.Time
+	onStateChange    func(target string, state int)
 }
 
 // NewBreakerRegistry constructs a BreakerRegistry.
@@ -62,6 +63,13 @@ func NewBreakerRegistry(failureThreshold int, cooldown time.Duration, logger *sl
 		logger:           logger,
 		now:              time.Now,
 	}
+}
+
+// SetStateObserver registers a callback invoked whenever a target's breaker state changes.
+func (r *BreakerRegistry) SetStateObserver(fn func(target string, state int)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onStateChange = fn
 }
 
 // Allow reports whether a request may attempt target right now.
@@ -148,6 +156,9 @@ func (r *BreakerRegistry) getOrCreate(target string) *targetBreaker {
 func (r *BreakerRegistry) transitionLocked(target string, b *targetBreaker, next breakerState) {
 	prev := b.state
 	b.state = next
+	if r.onStateChange != nil {
+		r.onStateChange(target, int(next))
+	}
 	r.logger.Warn("circuit breaker state changed",
 		"target", target,
 		"from", prev.String(),

@@ -41,6 +41,7 @@ type chatUsecase struct {
 	limiter  domain.RateLimiter
 	breakers domain.CircuitBreakerRegistry
 	cache    domain.ResponseCache
+	metrics  domain.MetricsRecorder
 	clients  map[string]domain.LLMClient
 	cfg      ChatConfig
 }
@@ -53,6 +54,7 @@ func NewChatUsecase(
 	limiter domain.RateLimiter,
 	breakers domain.CircuitBreakerRegistry,
 	cache domain.ResponseCache,
+	metrics domain.MetricsRecorder,
 	clients map[string]domain.LLMClient,
 	cfg ChatConfig,
 ) domain.ChatUsecase {
@@ -81,6 +83,7 @@ func NewChatUsecase(
 		limiter:  limiter,
 		breakers: breakers,
 		cache:    cache,
+		metrics:  metrics,
 		clients:  clients,
 		cfg:      cfg,
 	}
@@ -226,11 +229,16 @@ func (u *chatUsecase) Chat(ctx context.Context, auth domain.AuthContext, request
 	var lastErr error
 	var lastTarget domain.AliasTarget
 
-	for _, target := range targets {
+	for idx, target := range targets {
 		if ctx.Err() != nil {
 			lastErr = ctx.Err()
 			lastTarget = target
 			break
+		}
+
+		if idx > 0 && u.metrics != nil {
+			prevTarget := targets[idx-1]
+			u.metrics.IncFallback(alias, prevTarget.Provider+":"+prevTarget.Model, target.Provider+":"+target.Model)
 		}
 
 		lastTarget = target
@@ -416,6 +424,18 @@ func estimateWorstCaseCostUSD(totalRunes, maxTokens int, targets []domain.AliasT
 }
 
 func (u *chatUsecase) recordEvent(ctx context.Context, event domain.UsageEvent) {
+	if u.metrics != nil {
+		modelLabel := event.Model
+		if modelLabel == "" {
+			modelLabel = event.Alias
+		}
+		u.metrics.ObserveRequest(event.TenantID, modelLabel, event.Status, float64(event.LatencyMS)/1000.0)
+		if event.CacheHit {
+			u.metrics.IncCacheHit(event.TenantID, modelLabel)
+		} else if event.Status == "success" {
+			u.metrics.AddTokens(event.TenantID, modelLabel, event.InputTokens, event.OutputTokens)
+		}
+	}
 	if u.usage == nil {
 		return
 	}

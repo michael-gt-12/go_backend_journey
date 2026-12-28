@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -116,7 +117,7 @@ func TestGateway_AdminAndChatFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := newMemTenantRepo()
 	adminUC := usecases.NewAdminUsecase(repo)
-	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, nil, nil, map[string]domain.LLMClient{
+	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, nil, nil, nil, map[string]domain.LLMClient{
 		"fake": infrastructure.NewFakeClient(),
 	}, usecases.ChatConfig{MaxOutputTokens: 1024})
 
@@ -204,4 +205,62 @@ func TestGateway_AdminAndChatFlow(t *testing.T) {
 	r.ServeHTTP(wRevoked, reqRevoked)
 	require.Equal(t, http.StatusUnauthorized, wRevoked.Code)
 	require.Equal(t, wBad.Body.String(), wRevoked.Body.String())
+}
+
+func TestGateway_MetricsAuthAndSlogRedaction(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
+	repo := newMemTenantRepo()
+	adminUC := usecases.NewAdminUsecase(repo)
+	metrics := infrastructure.NewPrometheusMetrics()
+	chatUC := usecases.NewChatUsecase(memAliasRepo{}, repo, nil, nil, nil, nil, metrics, map[string]domain.LLMClient{
+		"fake": infrastructure.NewFakeClient(),
+	}, usecases.ChatConfig{MaxOutputTokens: 1024})
+
+	adminCtrl := NewAdminController(adminUC)
+	chatCtrl := NewChatController(chatUC)
+
+	r := gin.New()
+	r.Use(middleware.RequestIDMiddleware())
+	r.Use(middleware.RequestLoggerMiddleware(logger))
+	r.GET("/metrics", middleware.AdminAuthMiddleware("super-secret-admin"), gin.WrapH(metrics.Handler()))
+
+	tenant, err := adminUC.CreateTenant(context.Background(), "obs-team", 10000, 0)
+	require.NoError(t, err)
+	created, err := adminUC.CreateAPIKey(context.Background(), tenant.ID)
+	require.NoError(t, err)
+
+	v1 := r.Group("/v1")
+	v1.Use(middleware.APIKeyAuthMiddleware(adminUC))
+	v1.POST("/chat", chatCtrl.Chat)
+	_ = adminCtrl
+
+	secretPrompt := "TOP_SECRET_PROMPT_STRING"
+	wChat := httptest.NewRecorder()
+	reqChat := httptest.NewRequest(http.MethodPost, "/v1/chat", bytes.NewBufferString(`{"model":"chat-fake","messages":[{"role":"user","content":"`+secretPrompt+`"}]}`))
+	reqChat.Header.Set("Authorization", "Bearer "+created.Key)
+	r.ServeHTTP(wChat, reqChat)
+	require.Equal(t, http.StatusOK, wChat.Code)
+	reqID := wChat.Header().Get("X-Request-ID")
+
+	// /metrics requires ADMIN_TOKEN.
+	wUnauth := httptest.NewRecorder()
+	r.ServeHTTP(wUnauth, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	require.Equal(t, http.StatusUnauthorized, wUnauth.Code)
+
+	wMet := httptest.NewRecorder()
+	reqMet := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	reqMet.Header.Set("Authorization", "Bearer super-secret-admin")
+	r.ServeHTTP(wMet, reqMet)
+	require.Equal(t, http.StatusOK, wMet.Code)
+	require.Contains(t, wMet.Body.String(), "llmgateway_requests_total")
+
+	// Structured JSON logs include request_id and never leak secrets or prompts (FR-37, FR-38).
+	logs := logBuf.String()
+	require.Contains(t, logs, reqID)
+	require.NotContains(t, logs, created.Key)
+	require.NotContains(t, logs, "super-secret-admin")
+	require.NotContains(t, logs, secretPrompt)
 }

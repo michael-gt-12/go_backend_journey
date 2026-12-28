@@ -113,7 +113,7 @@ func TestChatUsecase_CacheTenantIsolationAndCeilings(t *testing.T) {
 		usageRepo := &memUsageRepo{}
 		limiter := &countingLimiter{limit: 10}
 
-		uc := NewChatUsecase(aliases, tenants, usageRepo, limiter, nil, cache, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenants, usageRepo, limiter, nil, cache, nil, map[string]domain.LLMClient{
 			"fake": client,
 		}, ChatConfig{MaxOutputTokens: 512, MaxPromptChars: 1000, MaxRequestCostUSD: 1.0, RetryBaseDelay: time.Millisecond})
 
@@ -158,7 +158,7 @@ func TestChatUsecase_CacheTenantIsolationAndCeilings(t *testing.T) {
 	t.Run("temperature > 0 or cache_ttl_seconds == 0 bypasses cache", func(t *testing.T) {
 		client := &countingClient{}
 		cache := newMemCache()
-		uc := NewChatUsecase(aliases, tenants, &memUsageRepo{}, nil, nil, cache, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenants, &memUsageRepo{}, nil, nil, cache, nil, map[string]domain.LLMClient{
 			"fake": client,
 		}, ChatConfig{MaxOutputTokens: 512, MaxRequestCostUSD: 1.0, RetryBaseDelay: time.Millisecond})
 
@@ -193,7 +193,7 @@ func TestChatUsecase_CacheTenantIsolationAndCeilings(t *testing.T) {
 
 	t.Run("size ceiling (FR-10) and cost ceiling (FR-11) reject before provider call", func(t *testing.T) {
 		client := &countingClient{}
-		uc := NewChatUsecase(aliases, tenants, &memUsageRepo{}, nil, nil, nil, map[string]domain.LLMClient{
+		uc := NewChatUsecase(aliases, tenants, &memUsageRepo{}, nil, nil, nil, nil, map[string]domain.LLMClient{
 			"fake": client,
 		}, ChatConfig{
 			MaxOutputTokens:   1000,

@@ -77,7 +77,9 @@ func main() {
 	aliasRepo := repositories.NewPostgresAliasRepository(pool)
 	usageRepo := repositories.NewPostgresUsageRepository(pool)
 	rateLimiter := infrastructure.NewRedisRateLimiter(redisClient, rateLimitRPM, logger)
+	metrics := infrastructure.NewPrometheusMetrics()
 	breakers := infrastructure.NewBreakerRegistry(breakerFailures, breakerCooldown, logger)
+	breakers.SetStateObserver(metrics.SetBreakerState)
 	cache := infrastructure.NewRedisCache(redisClient, logger)
 
 	clients := map[string]domain.LLMClient{
@@ -86,7 +88,7 @@ func main() {
 	}
 
 	adminUC := usecases.NewAdminUsecase(tenantRepo)
-	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, breakers, cache, clients, usecases.ChatConfig{
+	chatUC := usecases.NewChatUsecase(aliasRepo, tenantRepo, usageRepo, rateLimiter, breakers, cache, metrics, clients, usecases.ChatConfig{
 		MaxOutputTokens:   maxOutputTokens,
 		MaxPromptChars:    maxPromptChars,
 		MaxRequestCostUSD: maxRequestCostUSD,
@@ -97,6 +99,8 @@ func main() {
 
 	router := routers.SetupRouter(routers.RouterDeps{
 		AdminToken:      adminToken,
+		Logger:          logger,
+		MetricsHandler:  metrics.Handler(),
 		AdminUsecase:    adminUC,
 		AdminController: controllers.NewAdminController(adminUC),
 		ChatController:  controllers.NewChatController(chatUC),
