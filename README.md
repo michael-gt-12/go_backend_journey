@@ -122,6 +122,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 55     | Fri Dec 25   | LLM Gateway: retries, fallback and circuit breaker                                                     | Projects/LLM_Gateway                                           |
 | 56     | Sat Dec 26   | LLM Gateway: response caching and cost control                                                         | Projects/LLM_Gateway                                           |
 | 57     | Mon Dec 28   | LLM Gateway part 5: Prometheus metrics, slog logging, ship v1.0                                        | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
+| 58     | Dec 29, 2026 | OpsAgent: tool registry and first agent loop                                                           | [Projects/OpsAgent](./Projects/OpsAgent)                       |
 
 ## Day 1 (Oct 18)
 
@@ -1838,6 +1839,32 @@ curl -H "Authorization: Bearer <ADMIN_TOKEN>" http://localhost:8080/metrics
 ```
 
 Prometheus runs at http://localhost:9090 (try the query `llmgateway_requests_total`). If you change `ADMIN_TOKEN`, update `credentials` in `prometheus.yml` to match. On Windows PowerShell, use `curl.exe`.
+
+## Day 58: OpsAgent, Part 1 (Tool Calling)
+
+**What I built**
+
+- Project scaffold with Docker Compose and a GitHub Actions workflow
+- SQL migrations and seed data: 10 products and 20 orders, one with a prompt-injection note for later security tests
+- A tool registry with schema validation, unknown-field rejection, role checks and a startup failure on duplicate names
+- Two read-only tools, `get_order` and `get_stock`, using fixed parameterised queries
+- A scripted `FakeClient` and the first agent loop
+
+**What I learned**
+
+- The model only asks for a tool call; my Go code decides whether and how to run it
+- Arguments from a model are untrusted input and need validation before a handler runs
+- A scripted fake model makes the whole agent loop testable without a real provider
+
+**How to run**
+
+```bash
+cd Projects/OpsAgent
+cp .env.example .env
+docker compose up -d db migrate
+go vet ./...
+go test -v ./...
+```
 
 ## Follow along
 
