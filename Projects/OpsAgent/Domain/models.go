@@ -1,0 +1,107 @@
+package domain
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// Caller represents the authenticated user invoking an agent run or tool.
+type Caller struct {
+	UserID string
+	Role   string
+}
+
+// ToolSpec describes a tool sent to the LLM provider.
+type ToolSpec struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Schema      json.RawMessage `json:"schema"`
+}
+
+// Tool defines a registered Go tool executable by the agent loop.
+type Tool struct {
+	Name        string
+	Description string
+	Schema      json.RawMessage
+	ReadOnly    bool
+	Roles       []string
+	Handler     func(ctx context.Context, caller Caller, args json.RawMessage) (any, error)
+}
+
+// ToolCall represents a single tool invocation requested by the model.
+type ToolCall struct {
+	ID   string          `json:"id"`
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args"`
+}
+
+// ToolResult represents the output of a tool execution sent back to the model.
+type ToolResult struct {
+	CallID  string `json:"call_id"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+	IsError bool   `json:"is_error,omitempty"`
+}
+
+// Message is a single turn in the agent loop conversation.
+type Message struct {
+	Role       string      `json:"role"` // "user", "assistant", "tool"
+	Content    string      `json:"content,omitempty"`
+	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
+	ToolResult *ToolResult `json:"tool_result,omitempty"`
+	Raw        any         `json:"-"`
+}
+
+// Request is the normalized provider-agnostic LLM request.
+type Request struct {
+	System   string
+	Messages []Message
+	Tools    []ToolSpec
+}
+
+// Response is the normalized provider-agnostic LLM response.
+type Response struct {
+	Content      string
+	ToolCalls    []ToolCall
+	InputTokens  int
+	OutputTokens int
+	Raw          any
+}
+
+// OrderItem is a line item inside an order.
+type OrderItem struct {
+	SKU            string `json:"sku"`
+	ProductName    string `json:"product_name"`
+	Quantity       int    `json:"quantity"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+}
+
+// Order represents a customer order returned by get_order.
+type Order struct {
+	Number       int         `json:"number"`
+	CustomerName string      `json:"customer_name"`
+	Status       string      `json:"status"`
+	TotalCents   int64       `json:"total_cents"`
+	Note         string      `json:"note"`
+	Items        []OrderItem `json:"items"`
+}
+
+// Product represents inventory stock returned by get_stock.
+type Product struct {
+	SKU      string `json:"sku"`
+	Name     string `json:"name"`
+	Quantity int    `json:"quantity"`
+}
+
+// ToolCallRecord summarizes a tool call executed during a run.
+type ToolCallRecord struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// AgentRunResult is the output of a single agent run.
+type AgentRunResult struct {
+	Answer     string           `json:"answer"`
+	ToolCalls  []ToolCallRecord `json:"tool_calls"`
+	StopReason string           `json:"stop_reason"`
+}
