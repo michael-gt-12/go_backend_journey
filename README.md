@@ -123,6 +123,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 56     | Sat Dec 26   | LLM Gateway: response caching and cost control                                                         | Projects/LLM_Gateway                                           |
 | 57     | Mon Dec 28   | LLM Gateway part 5: Prometheus metrics, slog logging, ship v1.0                                        | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 | 58     | Dec 29, 2026 | OpsAgent: tool registry and first agent loop                                                           | [Projects/OpsAgent](./Projects/OpsAgent)                       |
+| 59     | Wed Dec 30   | OpsAgent: real agent loop, auth and chat                                                               | Projects/OpsAgent                                              |
 
 ## Day 1 (Oct 18)
 
@@ -1865,6 +1866,41 @@ docker compose up -d db migrate
 go vet ./...
 go test -v ./...
 ```
+
+## Day 59: OpsAgent, the real agent loop
+
+**What I built**
+
+- `POST /register` and `POST /login` with bcrypt and JWT (first user is `manager`, later users are `staff`)
+- `POST /chat` and an owner-only `GET /conversations/:id`, with a history limit and a message size limit
+- `GeminiClient` with function calling, keeping thought signatures unchanged between turns and retrying on 429/5xx
+- Run limits on steps, tokens and time, plus detection of repeated tool calls
+- Tool errors returned to the model so it can recover
+- Every tool call saved to the `tool_calls` table
+
+**What I learned**
+
+1. An agent loop needs hard limits, because the model may not stop by itself.
+2. Gemini rejected `additionalProperties: false` in a tool schema with a 400. I now remove it from what I send to Gemini and still reject unknown fields in my own registry.
+3. Tests with a fake model are not enough; the live run caught a problem they missed.
+
+**How to run**
+
+```bash
+cd Projects/OpsAgent
+cp .env.example .env   # set JWT_SECRET, LLM_PROVIDER=gemini and GEMINI_API_KEY
+docker compose up --build
+```
+
+Register, log in, then send this to `POST /chat` with the header `Authorization: Bearer <token>`:
+
+```json
+{ "message": "Where is order 1042 and is SKU-101 in stock?" }
+```
+
+The agent calls `get_order` and `get_stock`, then answers with the order status and stock level.
+
+Checks: `go vet ./...` and `go test ./...`
 
 ## Follow along
 
