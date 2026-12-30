@@ -3,7 +3,68 @@ package domain
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
+
+// User represents an authenticated OpsAgent staff member or manager.
+type User struct {
+	ID           string    `json:"id"`
+	Username     string    `json:"username"`
+	PasswordHash string    `json:"-"`
+	Role         string    `json:"role"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// Conversation represents a user's chat thread.
+type Conversation struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// SavedMessage is a persisted user or assistant turn.
+type SavedMessage struct {
+	ID             string    `json:"id"`
+	ConversationID string    `json:"conversation_id"`
+	Role           string    `json:"role"`
+	Content        string    `json:"content"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// ConversationDetail bundles a conversation with its persisted messages.
+type ConversationDetail struct {
+	Conversation
+	Messages []SavedMessage `json:"messages"`
+}
+
+// SavedToolCall represents a persisted tool_calls row (FR-19).
+type SavedToolCall struct {
+	ID             string          `json:"id"`
+	ConversationID string          `json:"conversation_id"`
+	RequestID      string          `json:"request_id"`
+	Step           int             `json:"step"`
+	Name           string          `json:"name"`
+	Arguments      json.RawMessage `json:"arguments"`
+	Result         json.RawMessage `json:"result"`
+	Status         string          `json:"status"`
+	DurationMS     int             `json:"duration_ms"`
+	CreatedAt      time.Time       `json:"created_at"`
+}
+
+// ChatRequest is the payload for POST /chat (FR-3).
+type ChatRequest struct {
+	Message        string `json:"message"`
+	ConversationID string `json:"conversation_id"`
+}
+
+// ChatResponse is the payload returned by POST /chat (FR-4).
+type ChatResponse struct {
+	ConversationID  string           `json:"conversation_id"`
+	Answer          string           `json:"answer"`
+	ToolCalls       []ToolCallRecord `json:"tool_calls"`
+	PendingActionID *string          `json:"pending_action_id,omitempty"`
+	StopReason      string           `json:"stop_reason"`
+}
 
 // Caller represents the authenticated user invoking an agent run or tool.
 type Caller struct {

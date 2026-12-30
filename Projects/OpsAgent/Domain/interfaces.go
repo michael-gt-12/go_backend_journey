@@ -21,3 +21,42 @@ type OpsReadRepository interface {
 	GetOrder(ctx context.Context, orderNumber int) (Order, error)
 	GetStock(ctx context.Context, sku string) (Product, error)
 }
+
+// PasswordHasher hashes and verifies user passwords.
+type PasswordHasher interface {
+	Hash(password string) (string, error)
+	Compare(hash, password string) error
+}
+
+// JWTService issues and validates JWT access tokens.
+type JWTService interface {
+	GenerateToken(user User) (string, error)
+	ParseToken(token string) (Caller, error)
+}
+
+// UserRepository persists users and enforces first-user-manager role assignment.
+type UserRepository interface {
+	CreateUser(ctx context.Context, username, passwordHash string) (User, error)
+	GetByUsername(ctx context.Context, username string) (User, error)
+}
+
+// ConversationRepository persists conversations, messages, and tool calls.
+type ConversationRepository interface {
+	CreateConversation(ctx context.Context, userID string) (Conversation, error)
+	GetConversationByIDForUser(ctx context.Context, conversationID, userID string) (ConversationDetail, error)
+	AddMessage(ctx context.Context, conversationID, role, content string) (SavedMessage, error)
+	GetRecentMessages(ctx context.Context, conversationID string, limit int) ([]SavedMessage, error)
+	SaveToolCall(ctx context.Context, tc SavedToolCall) error
+}
+
+// AuthUsecase handles user registration and login.
+type AuthUsecase interface {
+	Register(ctx context.Context, username, password string) (User, error)
+	Login(ctx context.Context, username, password string) (string, User, error)
+}
+
+// ChatUsecase handles authenticated /chat runs and conversation lookups.
+type ChatUsecase interface {
+	Chat(ctx context.Context, caller Caller, requestID string, req ChatRequest) (ChatResponse, error)
+	GetConversation(ctx context.Context, caller Caller, conversationID string) (ConversationDetail, error)
+}

@@ -1,60 +1,195 @@
 package usecases
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	domain "opsagent/Domain"
 )
 
-// AgentConfig configures loop limits for AgentUsecase.
+// AgentConfig configures loop limits and history settings for AgentUsecase.
 type AgentConfig struct {
-	SystemPrompt string
-	MaxSteps     int
+	SystemPrompt    string
+	MaxSteps        int
+	MaxRunTokens    int
+	RunTimeout      time.Duration
+	HistoryLimit    int
+	MaxMessageChars int
 }
 
-// AgentUsecase runs the model -> tool call -> tool result -> final answer loop.
+// AgentUsecase runs the agent loop with budgets, loop detection, and conversation persistence.
 type AgentUsecase struct {
 	llm   domain.LLMClient
 	tools domain.ToolExecutor
+	convs domain.ConversationRepository
 	cfg   AgentConfig
 }
 
-// NewAgentUsecase constructs an AgentUsecase.
-func NewAgentUsecase(llm domain.LLMClient, tools domain.ToolExecutor, cfg AgentConfig) *AgentUsecase {
+// NewAgentUsecase constructs an AgentUsecase. convs may be nil in standalone unit tests.
+func NewAgentUsecase(llm domain.LLMClient, tools domain.ToolExecutor, convs domain.ConversationRepository, cfg AgentConfig) *AgentUsecase {
 	if cfg.MaxSteps <= 0 {
 		cfg.MaxSteps = 6
+	}
+	if cfg.MaxRunTokens <= 0 {
+		cfg.MaxRunTokens = 8000
+	}
+	if cfg.RunTimeout <= 0 {
+		cfg.RunTimeout = 45 * time.Second
+	}
+	if cfg.HistoryLimit <= 0 {
+		cfg.HistoryLimit = 10
+	}
+	if cfg.MaxMessageChars <= 0 {
+		cfg.MaxMessageChars = 2000
 	}
 	return &AgentUsecase{
 		llm:   llm,
 		tools: tools,
+		convs: convs,
 		cfg:   cfg,
 	}
 }
 
-// Run executes a single-turn agent loop until the model returns a final answer with no tool calls (FR-14).
-func (u *AgentUsecase) Run(ctx context.Context, caller domain.Caller, userMessage string) (domain.AgentRunResult, error) {
-	messages := []domain.Message{
-		{Role: "user", Content: userMessage},
+// Chat handles an authenticated POST /chat request (FR-3 to FR-7, FR-14 to FR-19).
+func (u *AgentUsecase) Chat(ctx context.Context, caller domain.Caller, requestID string, req domain.ChatRequest) (domain.ChatResponse, error) {
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		return domain.ChatResponse{}, fmt.Errorf("%w: message is required", domain.ErrInvalidInput)
 	}
+	if utf8.RuneCountInString(msg) > u.cfg.MaxMessageChars {
+		return domain.ChatResponse{}, fmt.Errorf("%w: message exceeds %d chars", domain.ErrMessageTooLarge, u.cfg.MaxMessageChars)
+	}
+
+	var convID string
+	var history []domain.Message
+
+	if u.convs != nil {
+		if strings.TrimSpace(req.ConversationID) != "" {
+			detail, err := u.convs.GetConversationByIDForUser(ctx, req.ConversationID, caller.UserID)
+			if err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return domain.ChatResponse{}, domain.ErrNotFound
+				}
+				return domain.ChatResponse{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
+			}
+			convID = detail.ID
+			recent, err := u.convs.GetRecentMessages(ctx, convID, u.cfg.HistoryLimit)
+			if err != nil {
+				return domain.ChatResponse{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
+			}
+			for _, m := range recent {
+				history = append(history, domain.Message{Role: m.Role, Content: m.Content})
+			}
+		} else {
+			conv, err := u.convs.CreateConversation(ctx, caller.UserID)
+			if err != nil {
+				return domain.ChatResponse{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
+			}
+			convID = conv.ID
+		}
+
+		if _, err := u.convs.AddMessage(ctx, convID, "user", msg); err != nil {
+			return domain.ChatResponse{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
+		}
+	}
+
+	res, err := u.runLoop(ctx, caller, convID, requestID, history, msg)
+	if err != nil {
+		return domain.ChatResponse{}, err
+	}
+
+	if u.convs != nil && res.Answer != "" {
+		if _, err := u.convs.AddMessage(ctx, convID, "assistant", res.Answer); err != nil {
+			return domain.ChatResponse{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
+		}
+	}
+
+	return domain.ChatResponse{
+		ConversationID: convID,
+		Answer:         res.Answer,
+		ToolCalls:      res.ToolCalls,
+		StopReason:     res.StopReason,
+	}, nil
+}
+
+// GetConversation returns a user's conversation if owned by caller (FR-5).
+func (u *AgentUsecase) GetConversation(ctx context.Context, caller domain.Caller, conversationID string) (domain.ConversationDetail, error) {
+	if u.convs == nil {
+		return domain.ConversationDetail{}, domain.ErrNotFound
+	}
+	return u.convs.GetConversationByIDForUser(ctx, conversationID, caller.UserID)
+}
+
+// Run executes a standalone single-turn agent loop without conversation persistence.
+func (u *AgentUsecase) Run(ctx context.Context, caller domain.Caller, userMessage string) (domain.AgentRunResult, error) {
+	return u.runLoop(ctx, caller, "", "req_run", nil, userMessage)
+}
+
+func (u *AgentUsecase) runLoop(
+	ctx context.Context,
+	caller domain.Caller,
+	convID string,
+	requestID string,
+	history []domain.Message,
+	userMessage string,
+) (domain.AgentRunResult, error) {
+	runCtx, cancel := context.WithTimeout(ctx, u.cfg.RunTimeout)
+	defer cancel()
+
+	messages := make([]domain.Message, 0, len(history)+1)
+	messages = append(messages, history...)
+	messages = append(messages, domain.Message{Role: "user", Content: userMessage})
+
 	var records []domain.ToolCallRecord
+	seenCalls := make(map[string]int)
+	totalTokens := 0
 
 	for step := 1; step <= u.cfg.MaxSteps; step++ {
-		resp, err := u.llm.Complete(ctx, domain.Request{
+		if runCtx.Err() != nil {
+			return domain.AgentRunResult{
+				Answer:     "Stopped because the run exceeded its time limit.",
+				ToolCalls:  records,
+				StopReason: "timeout",
+			}, nil
+		}
+
+		resp, err := u.llm.Complete(runCtx, domain.Request{
 			System:   u.cfg.SystemPrompt,
 			Messages: messages,
 			Tools:    u.tools.Specs(),
 		})
 		if err != nil {
-			return domain.AgentRunResult{}, fmt.Errorf("%w: %v", domain.ErrUpstreamError, err)
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				return domain.AgentRunResult{
+					Answer:     "Stopped because the run exceeded its time limit.",
+					ToolCalls:  records,
+					StopReason: "timeout",
+				}, nil
+			}
+			return domain.AgentRunResult{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
 		}
+
+		totalTokens += resp.InputTokens + resp.OutputTokens
 
 		if len(resp.ToolCalls) == 0 {
 			return domain.AgentRunResult{
 				Answer:     resp.Content,
 				ToolCalls:  records,
 				StopReason: "completed",
+			}, nil
+		}
+
+		if totalTokens >= u.cfg.MaxRunTokens {
+			return domain.AgentRunResult{
+				Answer:     "Stopped after reaching the token budget for this run.",
+				ToolCalls:  records,
+				StopReason: "token_budget",
 			}, nil
 		}
 
@@ -66,24 +201,51 @@ func (u *AgentUsecase) Run(ctx context.Context, caller domain.Caller, userMessag
 		})
 
 		for _, tc := range resp.ToolCalls {
-			result, execErr := u.tools.Execute(ctx, caller, tc.Name, tc.Args)
+			sig := canonicalCallSignature(tc.Name, tc.Args)
+			seenCalls[sig]++
+			if seenCalls[sig] >= 3 {
+				return domain.AgentRunResult{
+					Answer:     fmt.Sprintf("Stopped because tool %q was called repeatedly with the same arguments.", tc.Name),
+					ToolCalls:  records,
+					StopReason: "repeated_call",
+				}, nil
+			}
+
+			tcStart := time.Now()
+			result, execErr := u.tools.Execute(runCtx, caller, tc.Name, tc.Args)
+			durationMS := int(time.Since(tcStart).Milliseconds())
+
 			status := "ok"
 			isError := false
-			var payload string
+			var payloadBytes []byte
+
 			if execErr != nil {
 				status = "error"
 				isError = true
-				errBytes, _ := json.Marshal(map[string]string{"error": execErr.Error()})
-				payload = string(errBytes)
+				payloadBytes, _ = json.Marshal(map[string]string{"error": execErr.Error()})
 			} else {
-				resBytes, marshalErr := json.Marshal(result)
+				var marshalErr error
+				payloadBytes, marshalErr = json.Marshal(result)
 				if marshalErr != nil {
 					status = "error"
 					isError = true
-					errBytes, _ := json.Marshal(map[string]string{"error": marshalErr.Error()})
-					payload = string(errBytes)
-				} else {
-					payload = string(resBytes)
+					payloadBytes, _ = json.Marshal(map[string]string{"error": marshalErr.Error()})
+				}
+			}
+
+			if u.convs != nil && convID != "" {
+				saveErr := u.convs.SaveToolCall(ctx, domain.SavedToolCall{
+					ConversationID: convID,
+					RequestID:      requestID,
+					Step:           step,
+					Name:           tc.Name,
+					Arguments:      tc.Args,
+					Result:         json.RawMessage(payloadBytes),
+					Status:         status,
+					DurationMS:     durationMS,
+				})
+				if saveErr != nil {
+					return domain.AgentRunResult{}, fmt.Errorf("%w: save tool call: %v", domain.ErrUpstreamUnavailable, saveErr)
 				}
 			}
 
@@ -96,7 +258,7 @@ func (u *AgentUsecase) Run(ctx context.Context, caller domain.Caller, userMessag
 				ToolResult: &domain.ToolResult{
 					CallID:  tc.ID,
 					Name:    tc.Name,
-					Content: payload,
+					Content: string(payloadBytes),
 					IsError: isError,
 				},
 			})
@@ -108,4 +270,15 @@ func (u *AgentUsecase) Run(ctx context.Context, caller domain.Caller, userMessag
 		ToolCalls:  records,
 		StopReason: "max_steps",
 	}, nil
+}
+
+func canonicalCallSignature(name string, args json.RawMessage) string {
+	var buf bytes.Buffer
+	if len(bytes.TrimSpace(args)) == 0 {
+		return name + "|{}"
+	}
+	if err := json.Compact(&buf, args); err != nil {
+		return name + "|" + strings.TrimSpace(string(args))
+	}
+	return name + "|" + buf.String()
 }

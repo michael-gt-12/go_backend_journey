@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -47,4 +48,48 @@ func TestPostgresOpsRepository_SeededOrdersAndProducts(t *testing.T) {
 
 	_, err = repo.GetOrder(ctx, 999999)
 	require.ErrorIs(t, err, domain.ErrNotFound)
+
+	// User registration (first manager, second staff) + conversation isolation + tool_calls.
+	_, err = pool.Exec(ctx, "TRUNCATE TABLE tool_calls, messages, conversations, users RESTART IDENTITY CASCADE")
+	require.NoError(t, err)
+
+	userRepo := NewPostgresUserRepository(pool)
+	convRepo := NewPostgresConversationRepository(pool)
+
+	u1, err := userRepo.CreateUser(ctx, "mgr1", "hash1")
+	require.NoError(t, err)
+	require.Equal(t, "manager", u1.Role)
+
+	u2, err := userRepo.CreateUser(ctx, "staff1", "hash2")
+	require.NoError(t, err)
+	require.Equal(t, "staff", u2.Role)
+
+	_, err = userRepo.CreateUser(ctx, "mgr1", "hash3")
+	require.ErrorIs(t, err, domain.ErrConflict)
+
+	conv, err := convRepo.CreateConversation(ctx, u1.ID)
+	require.NoError(t, err)
+	_, err = convRepo.AddMessage(ctx, conv.ID, "user", "Where is order 1042?")
+	require.NoError(t, err)
+	_, err = convRepo.AddMessage(ctx, conv.ID, "assistant", "It is shipped.")
+	require.NoError(t, err)
+
+	recent, err := convRepo.GetRecentMessages(ctx, conv.ID, 1)
+	require.NoError(t, err)
+	require.Len(t, recent, 1)
+	require.Equal(t, "It is shipped.", recent[0].Content)
+
+	_, err = convRepo.GetConversationByIDForUser(ctx, conv.ID, u2.ID)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+
+	require.NoError(t, convRepo.SaveToolCall(ctx, domain.SavedToolCall{
+		ConversationID: conv.ID,
+		RequestID:      "req_1",
+		Step:           1,
+		Name:           "get_order",
+		Arguments:      json.RawMessage(`{"order_number":1042}`),
+		Result:         json.RawMessage(`{"status":"shipped"}`),
+		Status:         "ok",
+		DurationMS:     4,
+	}))
 }
