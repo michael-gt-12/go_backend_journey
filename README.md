@@ -124,6 +124,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 57     | Mon Dec 28   | LLM Gateway part 5: Prometheus metrics, slog logging, ship v1.0                                        | [Projects/LLM_Gateway](Projects/LLM_Gateway)                   |
 | 58     | Dec 29, 2026 | OpsAgent: tool registry and first agent loop                                                           | [Projects/OpsAgent](./Projects/OpsAgent)                       |
 | 59     | Wed Dec 30   | OpsAgent: real agent loop, auth and chat                                                               | Projects/OpsAgent                                              |
+| 60     | Dec 31       | OpsAgent: prompt injection defences and least privilege                                                | `Projects/OpsAgent`                                            |
 
 ## Day 1 (Oct 18)
 
@@ -1901,6 +1902,35 @@ Register, log in, then send this to `POST /chat` with the header `Authorization:
 The agent calls `get_order` and `get_stock`, then answers with the order status and stock level.
 
 Checks: `go vet ./...` and `go test ./...`
+
+## Day 60: OpsAgent Security (Dec 31)
+
+### What I built
+
+- A read-only PostgreSQL role (`ops_readonly`) with `SELECT` only on `orders`, `order_items` and `products`
+- Tool results wrapped in `<untrusted_tool_data>` blocks, so the model receives them as data, separate from the system rules
+- 10 prompt injection cases in `testdata/injection.json`, covering order notes and user messages
+- Tests where `FakeClient` obeys the malicious instruction and the server still blocks the damage
+- A test proving the read-only role cannot write or read sensitive tables
+- `docs/security.md` with the guardrails and the results of a live Gemini check
+
+### What I learned
+
+- A prompt is not a security boundary. The limits have to be enforced by the server and the database.
+- Testing with a model that obeys the attacker shows what happens when the prompt defences fail.
+- A least-privilege database role limits the damage even if a tool has a bug.
+
+### How to run
+
+```bash
+cd Projects/OpsAgent
+cp .env.example .env    # TOOLS_DATABASE_URL must use the ops_readonly role
+docker compose up --build -d
+
+# tests (DATABASE_URL and TOOLS_DATABASE_URL must point at a running Postgres)
+go vet ./...
+go test -v ./...
+```
 
 ## Follow along
 
