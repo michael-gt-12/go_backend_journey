@@ -258,7 +258,7 @@ func (u *AgentUsecase) runLoop(
 				ToolResult: &domain.ToolResult{
 					CallID:  tc.ID,
 					Name:    tc.Name,
-					Content: string(payloadBytes),
+					Content: wrapUntrustedToolData(tc.Name, string(payloadBytes)),
 					IsError: isError,
 				},
 			})
@@ -281,4 +281,10 @@ func canonicalCallSignature(name string, args json.RawMessage) string {
 		return name + "|" + strings.TrimSpace(string(args))
 	}
 	return name + "|" + buf.String()
+}
+
+func wrapUntrustedToolData(toolName, raw string) string {
+	// Neutralize any embedded closing delimiter so untrusted data cannot break out of the block (FR-20).
+	safe := strings.ReplaceAll(raw, "</untrusted_tool_data>", "&lt;/untrusted_tool_data&gt;")
+	return fmt.Sprintf("<untrusted_tool_data tool=%q>\n%s\n</untrusted_tool_data>", toolName, safe)
 }

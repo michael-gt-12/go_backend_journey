@@ -33,7 +33,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/opsagent_test?sslmode=disable
-      TOOLS_DATABASE_URL: postgres://postgres:postgres@localhost:5432/opsagent_test?sslmode=disable
+      TOOLS_DATABASE_URL: postgres://ops_readonly:ops_readonly_pass@localhost:5432/opsagent_test?sslmode=disable
       JWT_SECRET: ci-only-not-a-real-secret
       LLM_PROVIDER: fake
       CGO_ENABLED: "1"

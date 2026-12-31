@@ -93,3 +93,39 @@ func TestPostgresOpsRepository_SeededOrdersAndProducts(t *testing.T) {
 		DurationMS:     4,
 	}))
 }
+
+func TestReadOnlyRole_CannotWriteOrReadSensitiveTables(t *testing.T) {
+	toolsDBURL := os.Getenv("TOOLS_DATABASE_URL")
+	if toolsDBURL == "" {
+		t.Skip("TOOLS_DATABASE_URL not set; skipping read-only role test")
+	}
+
+	ctx := context.Background()
+	roPool, err := pgxpool.New(ctx, toolsDBURL)
+	require.NoError(t, err)
+	defer roPool.Close()
+
+	// Read-only role CAN query orders, order_items, and products (FR-21).
+	roRepo := NewPostgresOpsRepository(roPool)
+	order, err := roRepo.GetOrder(ctx, 1042)
+	require.NoError(t, err)
+	require.Equal(t, 1042, order.Number)
+
+	prod, err := roRepo.GetStock(ctx, "SKU-101")
+	require.NoError(t, err)
+	require.Equal(t, "SKU-101", prod.SKU)
+
+	// Read-only role CANNOT write to any table or read users (FR-21).
+	_, err = roPool.Exec(ctx, `UPDATE orders SET status = 'refunded' WHERE number = 1042`)
+	require.Error(t, err)
+
+	_, err = roPool.Exec(ctx, `INSERT INTO products (sku, name, quantity) VALUES ('SKU-999', 'Evil', 1)`)
+	require.Error(t, err)
+
+	_, err = roPool.Exec(ctx, `DELETE FROM order_items WHERE order_number = 1042`)
+	require.Error(t, err)
+
+	var userCount int
+	err = roPool.QueryRow(ctx, `SELECT COUNT(*) FROM users`).Scan(&userCount)
+	require.Error(t, err)
+}
