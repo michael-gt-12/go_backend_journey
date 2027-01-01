@@ -125,6 +125,7 @@ Go, Gin, MongoDB, PostgreSQL (pgx, pgvector), Redis, Docker and Compose, GitHub 
 | 58     | Dec 29, 2026 | OpsAgent: tool registry and first agent loop                                                           | [Projects/OpsAgent](./Projects/OpsAgent)                       |
 | 59     | Wed Dec 30   | OpsAgent: real agent loop, auth and chat                                                               | Projects/OpsAgent                                              |
 | 60     | Dec 31       | OpsAgent: prompt injection defences and least privilege                                                | `Projects/OpsAgent`                                            |
+| 61     | Fri Jan 1    | OpsAgent: human approval for refunds and audit log                                                     | `Projects/OpsAgent`                                            |
 
 ## Day 1 (Oct 18)
 
@@ -1931,6 +1932,36 @@ docker compose up --build -d
 go vet ./...
 go test -v ./...
 ```
+
+## Day 61: OpsAgent Approvals and Audit Log (Jan 1)
+
+### What I built
+
+- A `draft_refund` tool that only creates a pending action and never executes a refund
+- A check that a draft cannot exceed the order total minus earlier refunds
+- Manager-only endpoints: `GET /approvals`, `POST /approvals/:id/approve` and `POST /approvals/:id/reject`
+- Approval in one transaction with row locks, so a refund cannot be decided twice
+- A rule that blocks managers from approving their own requests
+- An append-only audit log, protected by a database trigger, with `GET /audit` for managers
+- Tests for the full approval flow, partial refunds and an 11th prompt injection case
+- A limited `ops_app` database role that cannot update or delete audit entries, with migrations run separately as `postgres`
+
+### What I learned
+
+- The model can propose an action, but a person should decide whether money moves.
+- Checks made when drafting must be repeated at approval, because the data can change in between.
+- A PostgreSQL superuser ignores `REVOKE`, so permissions only work with a limited application role.
+
+### How to run
+
+```bash
+cd Projects/OpsAgent
+cp .env.example .env
+docker compose up --build -d
+curl http://localhost:8080/healthz
+```
+
+The first registered user is the manager. Register a second user to request a refund, then approve it as the manager.
 
 ## Follow along
 
