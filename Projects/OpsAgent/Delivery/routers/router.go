@@ -14,11 +14,12 @@ import (
 
 // RouterDeps bundles dependencies for SetupRouter.
 type RouterDeps struct {
-	Logger         *slog.Logger
-	JWTService     domain.JWTService
-	AuthController *controllers.AuthController
-	ChatController *controllers.ChatController
-	HealthCheck    func(ctx context.Context) error
+	Logger             *slog.Logger
+	JWTService         domain.JWTService
+	AuthController     *controllers.AuthController
+	ChatController     *controllers.ChatController
+	ApprovalController *controllers.ApprovalController
+	HealthCheck        func(ctx context.Context) error
 }
 
 // SetupRouter configures all OpsAgent HTTP routes.
@@ -46,6 +47,17 @@ func SetupRouter(deps RouterDeps) *gin.Engine {
 	{
 		authed.POST("/chat", deps.ChatController.Chat)
 		authed.GET("/conversations/:id", deps.ChatController.GetConversation)
+
+		if deps.ApprovalController != nil {
+			mgr := authed.Group("/")
+			mgr.Use(middleware.RequireRole("manager"))
+			{
+				mgr.GET("/approvals", deps.ApprovalController.ListApprovals)
+				mgr.POST("/approvals/:id/approve", deps.ApprovalController.Approve)
+				mgr.POST("/approvals/:id/reject", deps.ApprovalController.Reject)
+				mgr.GET("/audit", deps.ApprovalController.ListAudit)
+			}
+		}
 	}
 
 	return r

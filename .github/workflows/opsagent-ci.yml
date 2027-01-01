@@ -32,7 +32,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/opsagent_test?sslmode=disable
+      DATABASE_URL: postgres://ops_app:ops_app_pass@localhost:5432/opsagent_test?sslmode=disable
+      MIGRATE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/opsagent_test?sslmode=disable
       TOOLS_DATABASE_URL: postgres://ops_readonly:ops_readonly_pass@localhost:5432/opsagent_test?sslmode=disable
       JWT_SECRET: ci-only-not-a-real-secret
       LLM_PROVIDER: fake
@@ -51,7 +52,7 @@ jobs:
           sudo mv migrate /usr/local/bin/migrate
 
       - name: Run migrations on the test DB
-        run: migrate -path migrations -database "$DATABASE_URL" up
+        run: migrate -path migrations -database "$MIGRATE_DATABASE_URL" up
 
       - name: go vet
         run: go vet ./...

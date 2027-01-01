@@ -23,13 +23,21 @@ func TestPostgresOpsRepository_SeededOrdersAndProducts(t *testing.T) {
 	require.NoError(t, err)
 	defer pool.Close()
 
+	toolsDBURL := os.Getenv("TOOLS_DATABASE_URL")
+	if toolsDBURL == "" {
+		toolsDBURL = dbURL
+	}
+	roPool, err := pgxpool.New(ctx, toolsDBURL)
+	require.NoError(t, err)
+	defer roPool.Close()
+
 	var productCount, orderCount int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT COUNT(*) FROM products").Scan(&productCount))
-	require.NoError(t, pool.QueryRow(ctx, "SELECT COUNT(*) FROM orders").Scan(&orderCount))
+	require.NoError(t, roPool.QueryRow(ctx, "SELECT COUNT(*) FROM products").Scan(&productCount))
+	require.NoError(t, roPool.QueryRow(ctx, "SELECT COUNT(*) FROM orders").Scan(&orderCount))
 	require.GreaterOrEqual(t, productCount, 10)
 	require.GreaterOrEqual(t, orderCount, 20)
 
-	repo := NewPostgresOpsRepository(pool)
+	repo := NewPostgresOpsRepository(roPool)
 
 	order1042, err := repo.GetOrder(ctx, 1042)
 	require.NoError(t, err)
@@ -50,7 +58,15 @@ func TestPostgresOpsRepository_SeededOrdersAndProducts(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 
 	// User registration (first manager, second staff) + conversation isolation + tool_calls.
-	_, err = pool.Exec(ctx, "TRUNCATE TABLE tool_calls, messages, conversations, users RESTART IDENTITY CASCADE")
+	adminDBURL := os.Getenv("MIGRATE_DATABASE_URL")
+	if adminDBURL == "" {
+		adminDBURL = dbURL
+	}
+	adminPool, err := pgxpool.New(ctx, adminDBURL)
+	require.NoError(t, err)
+	defer adminPool.Close()
+
+	_, err = adminPool.Exec(ctx, "TRUNCATE TABLE tool_calls, messages, conversations, users RESTART IDENTITY CASCADE")
 	require.NoError(t, err)
 
 	userRepo := NewPostgresUserRepository(pool)

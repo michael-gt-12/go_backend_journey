@@ -60,3 +60,26 @@ type ChatUsecase interface {
 	Chat(ctx context.Context, caller Caller, requestID string, req ChatRequest) (ChatResponse, error)
 	GetConversation(ctx context.Context, caller Caller, conversationID string) (ConversationDetail, error)
 }
+
+// ApprovalRepository manages pending_actions and refunds transactionally.
+type ApprovalRepository interface {
+	GetOrderRefundSummary(ctx context.Context, orderNumber int) (totalCents int64, refundedCents int64, err error)
+	CreatePendingRefund(ctx context.Context, requestedBy, requestID string, proposal RefundDraftProposal) (PendingAction, error)
+	ListPendingActions(ctx context.Context, status string) ([]PendingAction, error)
+	ApproveAction(ctx context.Context, actionID, decidedBy, requestID string) (PendingAction, Refund, error)
+	RejectAction(ctx context.Context, actionID, decidedBy, reason, requestID string) (PendingAction, error)
+}
+
+// AuditRepository appends and queries immutable audit_log entries (FR-30, FR-31).
+type AuditRepository interface {
+	Record(ctx context.Context, entry AuditEntry) error
+	List(ctx context.Context, requestID, conversationID string) ([]AuditEntry, error)
+}
+
+// ApprovalUsecase handles manager approval/rejection and audit queries.
+type ApprovalUsecase interface {
+	ListApprovals(ctx context.Context, status string) ([]PendingAction, error)
+	Approve(ctx context.Context, caller Caller, actionID, requestID string) (PendingAction, Refund, error)
+	Reject(ctx context.Context, caller Caller, actionID, reason, requestID string) (PendingAction, error)
+	ListAudit(ctx context.Context, requestID, conversationID string) ([]AuditEntry, error)
+}

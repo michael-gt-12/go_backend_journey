@@ -162,7 +162,49 @@ type ToolCallRecord struct {
 
 // AgentRunResult is the output of a single agent run.
 type AgentRunResult struct {
-	Answer     string           `json:"answer"`
-	ToolCalls  []ToolCallRecord `json:"tool_calls"`
-	StopReason string           `json:"stop_reason"`
+	Answer          string           `json:"answer"`
+	ToolCalls       []ToolCallRecord `json:"tool_calls"`
+	PendingActionID *string          `json:"pending_action_id,omitempty"`
+	StopReason      string           `json:"stop_reason"`
+}
+
+// RefundDraftProposal is returned by the draft_refund tool; only the usecase persists it (FR-22).
+type RefundDraftProposal struct {
+	OrderNumber int    `json:"order_number"`
+	AmountCents int64  `json:"amount_cents"`
+	Reason      string `json:"reason"`
+}
+
+// PendingAction represents a row in pending_actions.
+type PendingAction struct {
+	ID           string          `json:"id"`
+	Type         string          `json:"type"`
+	Payload      json.RawMessage `json:"payload"`
+	Status       string          `json:"status"`
+	RequestedBy  string          `json:"requested_by"`
+	DecidedBy    *string         `json:"decided_by,omitempty"`
+	RejectReason string          `json:"reject_reason,omitempty"`
+	RequestID    string          `json:"request_id"`
+	CreatedAt    time.Time       `json:"created_at"`
+	DecidedAt    *time.Time      `json:"decided_at,omitempty"`
+}
+
+// Refund represents an executed refund row in refunds.
+type Refund struct {
+	ID          string    `json:"id"`
+	OrderNumber int       `json:"order_number"`
+	AmountCents int64     `json:"amount_cents"`
+	ActionID    string    `json:"action_id"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// AuditEntry represents a row in audit_log (FR-30).
+type AuditEntry struct {
+	ID             int64           `json:"id"`
+	At             time.Time       `json:"at"`
+	UserID         *string         `json:"user_id,omitempty"`
+	RequestID      string          `json:"request_id"`
+	ConversationID *string         `json:"conversation_id,omitempty"`
+	Event          string          `json:"event"`
+	Details        json.RawMessage `json:"details"`
 }

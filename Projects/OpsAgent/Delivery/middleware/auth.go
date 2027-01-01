@@ -72,3 +72,14 @@ func JWTAuthMiddleware(jwtSvc domain.JWTService) gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// RequireRole restricts a route group to callers with the specified role (e.g. "manager").
+func RequireRole(role string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.GetString(ContextRoleKey) != role {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			return
+		}
+		c.Next()
+	}
+}

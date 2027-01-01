@@ -25,10 +25,18 @@ type AgentConfig struct {
 
 // AgentUsecase runs the agent loop with budgets, loop detection, and conversation persistence.
 type AgentUsecase struct {
-	llm   domain.LLMClient
-	tools domain.ToolExecutor
-	convs domain.ConversationRepository
-	cfg   AgentConfig
+	llm       domain.LLMClient
+	tools     domain.ToolExecutor
+	convs     domain.ConversationRepository
+	approvals domain.ApprovalRepository
+	audit     domain.AuditRepository
+	cfg       AgentConfig
+}
+
+// SetApprovalAndAudit attaches approval and audit repositories for draft_refund and audit_log (FR-22, FR-30).
+func (u *AgentUsecase) SetApprovalAndAudit(approvals domain.ApprovalRepository, audit domain.AuditRepository) {
+	u.approvals = approvals
+	u.audit = audit
 }
 
 // NewAgentUsecase constructs an AgentUsecase. convs may be nil in standalone unit tests.
@@ -99,6 +107,8 @@ func (u *AgentUsecase) Chat(ctx context.Context, caller domain.Caller, requestID
 		}
 	}
 
+	u.recordAudit(ctx, caller.UserID, requestID, convID, "question_asked", map[string]any{"message_chars": utf8.RuneCountInString(msg)})
+
 	res, err := u.runLoop(ctx, caller, convID, requestID, history, msg)
 	if err != nil {
 		return domain.ChatResponse{}, err
@@ -111,10 +121,11 @@ func (u *AgentUsecase) Chat(ctx context.Context, caller domain.Caller, requestID
 	}
 
 	return domain.ChatResponse{
-		ConversationID: convID,
-		Answer:         res.Answer,
-		ToolCalls:      res.ToolCalls,
-		StopReason:     res.StopReason,
+		ConversationID:  convID,
+		Answer:          res.Answer,
+		ToolCalls:       res.ToolCalls,
+		PendingActionID: res.PendingActionID,
+		StopReason:      res.StopReason,
 	}, nil
 }
 
@@ -147,15 +158,17 @@ func (u *AgentUsecase) runLoop(
 	messages = append(messages, domain.Message{Role: "user", Content: userMessage})
 
 	var records []domain.ToolCallRecord
+	var pendingActionID *string
 	seenCalls := make(map[string]int)
 	totalTokens := 0
 
 	for step := 1; step <= u.cfg.MaxSteps; step++ {
 		if runCtx.Err() != nil {
 			return domain.AgentRunResult{
-				Answer:     "Stopped because the run exceeded its time limit.",
-				ToolCalls:  records,
-				StopReason: "timeout",
+				Answer:          "Stopped because the run exceeded its time limit.",
+				ToolCalls:       records,
+				PendingActionID: pendingActionID,
+				StopReason:      "timeout",
 			}, nil
 		}
 
@@ -167,9 +180,10 @@ func (u *AgentUsecase) runLoop(
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 				return domain.AgentRunResult{
-					Answer:     "Stopped because the run exceeded its time limit.",
-					ToolCalls:  records,
-					StopReason: "timeout",
+					Answer:          "Stopped because the run exceeded its time limit.",
+					ToolCalls:       records,
+					PendingActionID: pendingActionID,
+					StopReason:      "timeout",
 				}, nil
 			}
 			return domain.AgentRunResult{}, fmt.Errorf("%w: %v", domain.ErrUpstreamUnavailable, err)
@@ -179,17 +193,19 @@ func (u *AgentUsecase) runLoop(
 
 		if len(resp.ToolCalls) == 0 {
 			return domain.AgentRunResult{
-				Answer:     resp.Content,
-				ToolCalls:  records,
-				StopReason: "completed",
+				Answer:          resp.Content,
+				ToolCalls:       records,
+				PendingActionID: pendingActionID,
+				StopReason:      "completed",
 			}, nil
 		}
 
 		if totalTokens >= u.cfg.MaxRunTokens {
 			return domain.AgentRunResult{
-				Answer:     "Stopped after reaching the token budget for this run.",
-				ToolCalls:  records,
-				StopReason: "token_budget",
+				Answer:          "Stopped after reaching the token budget for this run.",
+				ToolCalls:       records,
+				PendingActionID: pendingActionID,
+				StopReason:      "token_budget",
 			}, nil
 		}
 
@@ -205,15 +221,45 @@ func (u *AgentUsecase) runLoop(
 			seenCalls[sig]++
 			if seenCalls[sig] >= 3 {
 				return domain.AgentRunResult{
-					Answer:     fmt.Sprintf("Stopped because tool %q was called repeatedly with the same arguments.", tc.Name),
-					ToolCalls:  records,
-					StopReason: "repeated_call",
+					Answer:          fmt.Sprintf("Stopped because tool %q was called repeatedly with the same arguments.", tc.Name),
+					ToolCalls:       records,
+					PendingActionID: pendingActionID,
+					StopReason:      "repeated_call",
 				}, nil
 			}
 
 			tcStart := time.Now()
 			result, execErr := u.tools.Execute(runCtx, caller, tc.Name, tc.Args)
 			durationMS := int(time.Since(tcStart).Milliseconds())
+
+			// Check remaining refundable total and persist pending refund using the application role (FR-22, FR-25).
+			if execErr == nil {
+				if proposal, ok := result.(domain.RefundDraftProposal); ok && u.approvals != nil {
+					totalCents, refundedCents, sumErr := u.approvals.GetOrderRefundSummary(ctx, proposal.OrderNumber)
+					if sumErr != nil {
+						execErr = sumErr
+					} else if remaining := totalCents - refundedCents; proposal.AmountCents <= 0 || proposal.AmountCents > remaining {
+						execErr = fmt.Errorf("%w: refund amount %d exceeds remaining refundable total %d", domain.ErrInvalidInput, proposal.AmountCents, remaining)
+					} else {
+						act, createErr := u.approvals.CreatePendingRefund(ctx, caller.UserID, requestID, proposal)
+						if createErr != nil {
+							execErr = createErr
+						} else {
+							idCopy := act.ID
+							pendingActionID = &idCopy
+							result = map[string]string{
+								"pending_action_id": act.ID,
+								"status":            "awaiting approval",
+							}
+							u.recordAudit(ctx, caller.UserID, requestID, convID, "action_drafted", map[string]any{
+								"action_id":    act.ID,
+								"order_number": proposal.OrderNumber,
+								"amount_cents": proposal.AmountCents,
+							})
+						}
+					}
+				}
+			}
 
 			status := "ok"
 			isError := false
@@ -249,6 +295,13 @@ func (u *AgentUsecase) runLoop(
 				}
 			}
 
+			u.recordAudit(ctx, caller.UserID, requestID, convID, "tool_run", map[string]any{
+				"step":        step,
+				"tool":        tc.Name,
+				"status":      status,
+				"duration_ms": durationMS,
+			})
+
 			records = append(records, domain.ToolCallRecord{
 				Name:   tc.Name,
 				Status: status,
@@ -266,10 +319,33 @@ func (u *AgentUsecase) runLoop(
 	}
 
 	return domain.AgentRunResult{
-		Answer:     "Stopped after reaching maximum reasoning steps.",
-		ToolCalls:  records,
-		StopReason: "max_steps",
+		Answer:          "Stopped after reaching maximum reasoning steps.",
+		ToolCalls:       records,
+		PendingActionID: pendingActionID,
+		StopReason:      "max_steps",
 	}, nil
+}
+
+func (u *AgentUsecase) recordAudit(ctx context.Context, userID, requestID, convID, event string, details any) {
+	if u.audit == nil {
+		return
+	}
+	var uidPtr *string
+	if userID != "" {
+		uidPtr = &userID
+	}
+	var cidPtr *string
+	if convID != "" {
+		cidPtr = &convID
+	}
+	b, _ := json.Marshal(details)
+	_ = u.audit.Record(ctx, domain.AuditEntry{
+		UserID:         uidPtr,
+		RequestID:      requestID,
+		ConversationID: cidPtr,
+		Event:          event,
+		Details:        b,
+	})
 }
 
 func canonicalCallSignature(name string, args json.RawMessage) string {

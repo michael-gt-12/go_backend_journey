@@ -29,6 +29,7 @@ func main() {
 
 	port := envOrDefault("PORT", "8080")
 	databaseURL := mustEnv(logger, "DATABASE_URL")
+	migrateDatabaseURL := envOrDefault("MIGRATE_DATABASE_URL", databaseURL)
 	toolsDatabaseURL := envOrDefault("TOOLS_DATABASE_URL", databaseURL)
 	jwtSecret := mustEnv(logger, "JWT_SECRET")
 
@@ -59,7 +60,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	applied, err := infrastructure.RunMigrations(migrations.FS, databaseURL)
+	applied, err := infrastructure.RunMigrations(migrations.FS, migrateDatabaseURL)
 	if err != nil {
 		logger.Error("run migrations", "error", err.Error())
 		os.Exit(1)
@@ -78,10 +79,13 @@ func main() {
 	opsRepo := repositories.NewPostgresOpsRepository(toolsPool)
 	userRepo := repositories.NewPostgresUserRepository(pool)
 	convRepo := repositories.NewPostgresConversationRepository(pool)
+	approvalRepo := repositories.NewPostgresApprovalRepository(pool)
+	auditRepo := repositories.NewPostgresAuditRepository(pool)
 
 	registry := tools.NewRegistry()
 	registry.MustRegister(tools.NewGetOrderTool(opsRepo))
 	registry.MustRegister(tools.NewGetStockTool(opsRepo))
+	registry.MustRegister(tools.NewDraftRefundTool(opsRepo))
 
 	var llmClient domain.LLMClient
 	switch llmProvider {
@@ -102,12 +106,15 @@ func main() {
 		HistoryLimit:    historyLimit,
 		MaxMessageChars: maxMessageChars,
 	})
+	chatUC.SetApprovalAndAudit(approvalRepo, auditRepo)
+	approvalUC := usecases.NewApprovalUsecase(approvalRepo, auditRepo)
 
 	router := routers.SetupRouter(routers.RouterDeps{
-		Logger:         logger,
-		JWTService:     jwtSvc,
-		AuthController: controllers.NewAuthController(authUC),
-		ChatController: controllers.NewChatController(chatUC),
+		Logger:             logger,
+		JWTService:         jwtSvc,
+		AuthController:     controllers.NewAuthController(authUC),
+		ChatController:     controllers.NewChatController(chatUC),
+		ApprovalController: controllers.NewApprovalController(approvalUC),
 		HealthCheck: func(ctx context.Context) error {
 			return pool.Ping(ctx)
 		},
