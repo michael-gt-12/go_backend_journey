@@ -40,9 +40,15 @@ func (r *PostgresApprovalRepository) GetOrderRefundSummary(ctx context.Context, 
 	return totalCents, earlierRefunds, nil
 }
 
-func (r *PostgresApprovalRepository) CreatePendingRefund(ctx context.Context, requestedBy, requestID string, proposal domain.RefundDraftProposal) (domain.PendingAction, error) {
+func (r *PostgresApprovalRepository) CreatePendingRefund(ctx context.Context, requestedBy, requestID, conversationID string, proposal domain.RefundDraftProposal) (domain.PendingAction, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.PendingAction{}, fmt.Errorf("begin pending refund tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	var totalCents int64
-	err := r.pool.QueryRow(ctx, `SELECT total_cents FROM orders WHERE number = $1`, proposal.OrderNumber).Scan(&totalCents)
+	err = tx.QueryRow(ctx, `SELECT total_cents FROM orders WHERE number = $1`, proposal.OrderNumber).Scan(&totalCents)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.PendingAction{}, fmt.Errorf("%w: order %d not found", domain.ErrNotFound, proposal.OrderNumber)
@@ -51,7 +57,7 @@ func (r *PostgresApprovalRepository) CreatePendingRefund(ctx context.Context, re
 	}
 
 	var earlierRefunds int64
-	err = r.pool.QueryRow(ctx, `SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM refunds WHERE order_number = $1`, proposal.OrderNumber).Scan(&earlierRefunds)
+	err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM refunds WHERE order_number = $1`, proposal.OrderNumber).Scan(&earlierRefunds)
 	if err != nil {
 		return domain.PendingAction{}, fmt.Errorf("sum earlier refunds: %w", err)
 	}
@@ -65,7 +71,7 @@ func (r *PostgresApprovalRepository) CreatePendingRefund(ctx context.Context, re
 	}
 
 	var act domain.PendingAction
-	err = r.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO pending_actions (type, payload, status, requested_by, request_id)
 		VALUES ('refund', $1, 'pending', $2, $3)
 		RETURNING id, type, payload, status, requested_by, decided_by, reject_reason, request_id, created_at, decided_at
@@ -75,6 +81,27 @@ func (r *PostgresApprovalRepository) CreatePendingRefund(ctx context.Context, re
 	)
 	if err != nil {
 		return domain.PendingAction{}, fmt.Errorf("insert pending action: %w", err)
+	}
+
+	var convPtr *string
+	if conversationID != "" {
+		convPtr = &conversationID
+	}
+	details, _ := json.Marshal(map[string]any{
+		"action_id":    act.ID,
+		"order_number": proposal.OrderNumber,
+		"amount_cents": proposal.AmountCents,
+		"reason":       proposal.Reason,
+	})
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO audit_log (user_id, request_id, conversation_id, event, details)
+		VALUES ($1, $2, $3, 'action_drafted', $4)
+	`, requestedBy, requestID, convPtr, details); err != nil {
+		return domain.PendingAction{}, fmt.Errorf("insert action_drafted audit: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.PendingAction{}, fmt.Errorf("commit pending refund tx: %w", err)
 	}
 	return act, nil
 }
@@ -197,6 +224,11 @@ func (r *PostgresApprovalRepository) ApproveAction(ctx context.Context, actionID
 		return domain.PendingAction{}, domain.Refund{}, fmt.Errorf("update pending action: %w", err)
 	}
 
+	convID, err := lookupDraftConversationID(ctx, tx, act.ID)
+	if err != nil {
+		return domain.PendingAction{}, domain.Refund{}, fmt.Errorf("lookup draft conversation_id: %w", err)
+	}
+
 	details, _ := json.Marshal(map[string]any{
 		"action_id":    act.ID,
 		"refund_id":    refund.ID,
@@ -204,9 +236,9 @@ func (r *PostgresApprovalRepository) ApproveAction(ctx context.Context, actionID
 		"amount_cents": refund.AmountCents,
 	})
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (user_id, request_id, event, details)
-		VALUES ($1, $2, 'action_approved', $3), ($1, $2, 'action_executed', $3)
-	`, decidedBy, requestID, details); err != nil {
+		INSERT INTO audit_log (user_id, request_id, conversation_id, event, details)
+		VALUES ($1, $2, $3, 'action_approved', $4), ($1, $2, $3, 'action_executed', $4)
+	`, decidedBy, requestID, convID, details); err != nil {
 		return domain.PendingAction{}, domain.Refund{}, fmt.Errorf("insert approval audit: %w", err)
 	}
 
@@ -254,14 +286,19 @@ func (r *PostgresApprovalRepository) RejectAction(ctx context.Context, actionID,
 		return domain.PendingAction{}, fmt.Errorf("update rejected action: %w", err)
 	}
 
+	convID, err := lookupDraftConversationID(ctx, tx, act.ID)
+	if err != nil {
+		return domain.PendingAction{}, fmt.Errorf("lookup draft conversation_id: %w", err)
+	}
+
 	details, _ := json.Marshal(map[string]any{
 		"action_id": act.ID,
 		"reason":    reason,
 	})
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (user_id, request_id, event, details)
-		VALUES ($1, $2, 'action_rejected', $3)
-	`, decidedBy, requestID, details); err != nil {
+		INSERT INTO audit_log (user_id, request_id, conversation_id, event, details)
+		VALUES ($1, $2, $3, 'action_rejected', $4)
+	`, decidedBy, requestID, convID, details); err != nil {
 		return domain.PendingAction{}, fmt.Errorf("insert reject audit: %w", err)
 	}
 
@@ -269,4 +306,22 @@ func (r *PostgresApprovalRepository) RejectAction(ctx context.Context, actionID,
 		return domain.PendingAction{}, fmt.Errorf("commit reject tx: %w", err)
 	}
 	return act, nil
+}
+
+func lookupDraftConversationID(ctx context.Context, tx pgx.Tx, actionID string) (*string, error) {
+	var convID *string
+	err := tx.QueryRow(ctx, `
+		SELECT conversation_id
+		FROM audit_log
+		WHERE event = 'action_drafted' AND details->>'action_id' = $1
+		ORDER BY at DESC, id DESC
+		LIMIT 1
+	`, actionID).Scan(&convID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return convID, nil
 }

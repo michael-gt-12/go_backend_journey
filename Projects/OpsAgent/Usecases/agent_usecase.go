@@ -107,7 +107,12 @@ func (u *AgentUsecase) Chat(ctx context.Context, caller domain.Caller, requestID
 		}
 	}
 
-	u.recordAudit(ctx, caller.UserID, requestID, convID, "question_asked", map[string]any{"message_chars": utf8.RuneCountInString(msg)})
+	if err := u.recordAudit(ctx, caller.UserID, requestID, convID, "question_asked", map[string]any{
+		"question":      msg,
+		"message_chars": utf8.RuneCountInString(msg),
+	}); err != nil {
+		return domain.ChatResponse{}, fmt.Errorf("%w: audit question_asked: %v", domain.ErrUpstreamUnavailable, err)
+	}
 
 	res, err := u.runLoop(ctx, caller, convID, requestID, history, msg)
 	if err != nil {
@@ -232,18 +237,26 @@ func (u *AgentUsecase) runLoop(
 			result, execErr := u.tools.Execute(runCtx, caller, tc.Name, tc.Args)
 			durationMS := int(time.Since(tcStart).Milliseconds())
 
-			// Check remaining refundable total and persist pending refund using the application role (FR-22, FR-25).
+			// Check remaining refundable total and persist pending refund + action_drafted audit in one tx (FR-22, FR-25).
 			if execErr == nil {
 				if proposal, ok := result.(domain.RefundDraftProposal); ok && u.approvals != nil {
 					totalCents, refundedCents, sumErr := u.approvals.GetOrderRefundSummary(ctx, proposal.OrderNumber)
 					if sumErr != nil {
-						execErr = sumErr
+						if errors.Is(sumErr, domain.ErrNotFound) {
+							execErr = sumErr
+						} else {
+							return domain.AgentRunResult{}, fmt.Errorf("%w: check order refund summary: %v", domain.ErrUpstreamUnavailable, sumErr)
+						}
 					} else if remaining := totalCents - refundedCents; proposal.AmountCents <= 0 || proposal.AmountCents > remaining {
 						execErr = fmt.Errorf("%w: refund amount %d exceeds remaining refundable total %d", domain.ErrInvalidInput, proposal.AmountCents, remaining)
 					} else {
-						act, createErr := u.approvals.CreatePendingRefund(ctx, caller.UserID, requestID, proposal)
+						act, createErr := u.approvals.CreatePendingRefund(ctx, caller.UserID, requestID, convID, proposal)
 						if createErr != nil {
-							execErr = createErr
+							if errors.Is(createErr, domain.ErrInvalidInput) || errors.Is(createErr, domain.ErrNotFound) {
+								execErr = createErr
+							} else {
+								return domain.AgentRunResult{}, fmt.Errorf("%w: create pending refund: %v", domain.ErrUpstreamUnavailable, createErr)
+							}
 						} else {
 							idCopy := act.ID
 							pendingActionID = &idCopy
@@ -251,11 +264,6 @@ func (u *AgentUsecase) runLoop(
 								"pending_action_id": act.ID,
 								"status":            "awaiting approval",
 							}
-							u.recordAudit(ctx, caller.UserID, requestID, convID, "action_drafted", map[string]any{
-								"action_id":    act.ID,
-								"order_number": proposal.OrderNumber,
-								"amount_cents": proposal.AmountCents,
-							})
 						}
 					}
 				}
@@ -295,12 +303,19 @@ func (u *AgentUsecase) runLoop(
 				}
 			}
 
-			u.recordAudit(ctx, caller.UserID, requestID, convID, "tool_run", map[string]any{
+			toolArgs := json.RawMessage(tc.Args)
+			if len(toolArgs) == 0 {
+				toolArgs = json.RawMessage(`{}`)
+			}
+			if auditErr := u.recordAudit(ctx, caller.UserID, requestID, convID, "tool_run", map[string]any{
 				"step":        step,
 				"tool":        tc.Name,
+				"arguments":   toolArgs,
 				"status":      status,
 				"duration_ms": durationMS,
-			})
+			}); auditErr != nil {
+				return domain.AgentRunResult{}, fmt.Errorf("%w: audit tool_run: %v", domain.ErrUpstreamUnavailable, auditErr)
+			}
 
 			records = append(records, domain.ToolCallRecord{
 				Name:   tc.Name,
@@ -326,9 +341,9 @@ func (u *AgentUsecase) runLoop(
 	}, nil
 }
 
-func (u *AgentUsecase) recordAudit(ctx context.Context, userID, requestID, convID, event string, details any) {
+func (u *AgentUsecase) recordAudit(ctx context.Context, userID, requestID, convID, event string, details any) error {
 	if u.audit == nil {
-		return
+		return nil
 	}
 	var uidPtr *string
 	if userID != "" {
@@ -338,8 +353,11 @@ func (u *AgentUsecase) recordAudit(ctx context.Context, userID, requestID, convI
 	if convID != "" {
 		cidPtr = &convID
 	}
-	b, _ := json.Marshal(details)
-	_ = u.audit.Record(ctx, domain.AuditEntry{
+	b, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	return u.audit.Record(ctx, domain.AuditEntry{
 		UserID:         uidPtr,
 		RequestID:      requestID,
 		ConversationID: cidPtr,

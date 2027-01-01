@@ -163,16 +163,24 @@ func TestApprovalAndAuditFlow_Integration(t *testing.T) {
 	require.NotNil(t, chat3.PendingActionID)
 	require.Equal(t, http.StatusForbidden, doAuthedJSON(r, http.MethodPost, "/approvals/"+*chat3.PendingActionID+"/approve", mgrTok, "").Code)
 
-	// 7. Audit log tells the whole story and is append-only (FR-30, FR-31, FR-32).
-	wAudit := doAuthedJSON(r, http.MethodGet, "/audit", mgrTok, "")
-	require.Equal(t, http.StatusOK, wAudit.Code)
-	auditBody := wAudit.Body.String()
-	require.Contains(t, auditBody, "question_asked")
-	require.Contains(t, auditBody, "tool_run")
-	require.Contains(t, auditBody, "action_drafted")
-	require.Contains(t, auditBody, "action_approved")
-	require.Contains(t, auditBody, "action_executed")
-	require.Contains(t, auditBody, "action_rejected")
+	// 7. Audit log tells the whole story per conversation_id (question -> tool_run -> draft -> approve -> execute) and is append-only (FR-30, FR-31, FR-32).
+	wConv1Audit := doAuthedJSON(r, http.MethodGet, "/audit?conversation_id="+chat1.ConversationID, mgrTok, "")
+	require.Equal(t, http.StatusOK, wConv1Audit.Code)
+	var conv1Resp struct {
+		Audit []domain.AuditEntry `json:"audit"`
+	}
+	require.NoError(t, json.Unmarshal(wConv1Audit.Body.Bytes(), &conv1Resp))
+	var events1 []string
+	for _, e := range conv1Resp.Audit {
+		events1 = append(events1, e.Event)
+	}
+	require.Equal(t, []string{"question_asked", "action_drafted", "tool_run", "action_approved", "action_executed"}, events1)
+	require.Contains(t, string(conv1Resp.Audit[0].Details), "Refund $50 on order 1042 for late delivery")
+	require.Contains(t, string(conv1Resp.Audit[2].Details), `"order_number":1042`)
+
+	wConv2Audit := doAuthedJSON(r, http.MethodGet, "/audit?conversation_id="+chat2.ConversationID, mgrTok, "")
+	require.Equal(t, http.StatusOK, wConv2Audit.Code)
+	require.Contains(t, wConv2Audit.Body.String(), "action_rejected")
 
 	_, err = pool.Exec(ctx, `UPDATE audit_log SET event = 'tampered'`)
 	require.Error(t, err, "audit_log must reject UPDATE (FR-31)")

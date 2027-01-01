@@ -64,7 +64,7 @@ type ChatUsecase interface {
 // ApprovalRepository manages pending_actions and refunds transactionally.
 type ApprovalRepository interface {
 	GetOrderRefundSummary(ctx context.Context, orderNumber int) (totalCents int64, refundedCents int64, err error)
-	CreatePendingRefund(ctx context.Context, requestedBy, requestID string, proposal RefundDraftProposal) (PendingAction, error)
+	CreatePendingRefund(ctx context.Context, requestedBy, requestID, conversationID string, proposal RefundDraftProposal) (PendingAction, error)
 	ListPendingActions(ctx context.Context, status string) ([]PendingAction, error)
 	ApproveAction(ctx context.Context, actionID, decidedBy, requestID string) (PendingAction, Refund, error)
 	RejectAction(ctx context.Context, actionID, decidedBy, reason, requestID string) (PendingAction, error)

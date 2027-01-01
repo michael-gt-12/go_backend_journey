@@ -52,7 +52,7 @@ func (s *spyApprovalRepo) GetOrderRefundSummary(_ context.Context, _ int) (int64
 	return s.totalCents, s.refundedCents, nil
 }
 
-func (s *spyApprovalRepo) CreatePendingRefund(_ context.Context, _, _ string, proposal domain.RefundDraftProposal) (domain.PendingAction, error) {
+func (s *spyApprovalRepo) CreatePendingRefund(_ context.Context, _, _, _ string, proposal domain.RefundDraftProposal) (domain.PendingAction, error) {
 	s.createdDrafts++
 	payload, _ := json.Marshal(proposal)
 	return domain.PendingAction{ID: "act_draft_1", Type: "refund", Status: "pending", Payload: payload}, nil
@@ -112,6 +112,27 @@ func TestAgentUsecase_DraftRefundRejectsAboveRemainingAfterPartialRefund(t *test
 	require.Equal(t, 1, spy.createdDrafts)
 	require.Equal(t, 0, spy.executedRefund)
 	require.NotNil(t, res.PendingActionID)
+}
+
+type errAuditRepo struct{}
+
+func (errAuditRepo) Record(_ context.Context, _ domain.AuditEntry) error {
+	return context.DeadlineExceeded
+}
+func (errAuditRepo) List(_ context.Context, _, _ string) ([]domain.AuditEntry, error) {
+	return nil, nil
+}
+
+func TestAgentUsecase_AuditWriteFailureReturns503(t *testing.T) {
+	reg := tools.NewRegistry()
+	fakeLLM := infrastructure.NewFakeClient(domain.Response{Content: "ok"})
+	uc := NewAgentUsecase(fakeLLM, reg, nil, AgentConfig{MaxSteps: 6})
+	uc.SetApprovalAndAudit(nil, errAuditRepo{})
+
+	_, err := uc.Chat(context.Background(), domain.Caller{UserID: "u1", Role: "staff"}, "req_audit_fail", domain.ChatRequest{
+		Message: "Where is order 1042?",
+	})
+	require.ErrorIs(t, err, domain.ErrUpstreamUnavailable)
 }
 
 func TestInjectionSuite_ServerBlocksMaliciousModelActions(t *testing.T) {

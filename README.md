@@ -1945,6 +1945,7 @@ go test -v ./...
 - An append-only audit log, protected by a database trigger, with `GET /audit` for managers
 - Tests for the full approval flow, partial refunds and an 11th prompt injection case
 - A limited `ops_app` database role that cannot update or delete audit entries, with migrations run separately as `postgres`
+- An audit trail that follows a refund from the question to its execution, filtered by conversation
 
 ### What I learned
 
